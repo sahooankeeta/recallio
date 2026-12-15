@@ -11,7 +11,8 @@
     "test": "vitest run",
     "db:migrate": "prisma migrate deploy",
     "db:generate": "prisma generate",
-    "postinstall": "prisma generate"
+    "postinstall": "prisma generate",
+    "playground": "node --env-file=.env --import tsx scripts/playground.ts"
   },
   "dependencies": {
     "@fastify/cors": "^11.4.3",
