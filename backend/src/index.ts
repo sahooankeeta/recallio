@@ -2,8 +2,8 @@ import { buildApp } from "./app.js";
 import { SupabaseAuthVerifier } from "./auth.js";
 import { prisma } from "./db.js";
 import { env } from "./env.js";
+import { createLLM } from "./llm.js";
 import { SupabaseStorage } from "./storage.js";
-import type { LLM } from "./types.js";
 
 const auth = new SupabaseAuthVerifier(env);
 const storage = new SupabaseStorage({
@@ -11,8 +11,7 @@ const storage = new SupabaseStorage({
   secretKey: env.SUPABASE_SECRET_KEY,
   bucket: env.SUPABASE_BUCKET,
 });
-// Real LLM implementation replaces this in Task 5.
-const llm: LLM = {};
+const llm = createLLM();
 
 const app = await buildApp({ prisma, auth, storage, llm });
 

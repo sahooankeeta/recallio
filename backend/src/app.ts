@@ -5,7 +5,7 @@ import { env } from "./env.js";
 import type { PrismaClient } from "./generated/prisma/client.js";
 import { documentsRoutes } from "./routes/documents.js";
 import type { Storage } from "./storage.js";
-import type { LLM } from "./types.js";
+import type { LLM } from "./llm.js";
 
 export type AppDeps = {
   prisma: PrismaClient;

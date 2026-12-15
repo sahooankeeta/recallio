@@ -1,6 +1,6 @@
 import type { AuthUser, AuthVerifier } from "../src/auth.js";
 import type { Storage } from "../src/storage.js";
-import type { LLM } from "../src/types.js";
+import type { LLM } from "../src/llm.js";
 
 /** Accepts tokens minted with `tokenFor()`; everything else is rejected (null). */
 export class FakeAuth implements AuthVerifier {
@@ -42,5 +42,45 @@ export class FakeStorage implements Storage {
   }
 }
 
-/** Minimal stub; grows with the LLM port in Task 5. */
-export class FakeLLM implements LLM {}
+function hashEmbedding(text: string, dim: number): number[] {
+  let h = 2166136261;
+  return Array.from({ length: dim }, (_, i) => {
+    h = Math.imul(h ^ (text.charCodeAt(i % Math.max(text.length, 1)) || 0) ^ i, 16777619);
+    return ((h >>> 0) % 2000) / 1000 - 1;
+  });
+}
+
+type EmbedFn = (texts: string[], task: "document" | "query") => number[][];
+
+/** Scripted LLM: responses are returned in order (Errors are thrown) or computed per call. */
+export class FakeLLM implements LLM {
+  readonly prompts: string[] = [];
+  readonly embedCalls: Array<{ texts: string[]; task: "document" | "query" }> = [];
+  private calls = 0;
+
+  constructor(
+    private readonly responses: Array<unknown | Error> | ((prompt: string, call: number) => unknown) = [],
+    private readonly embedFn: EmbedFn = (texts) => texts.map((t) => hashEmbedding(t, 768)),
+  ) {}
+
+  async generateJson<T = unknown>(prompt: string): Promise<T> {
+    this.prompts.push(prompt);
+    const call = this.calls++;
+    let r: unknown;
+    if (typeof this.responses === "function") {
+      r = this.responses(prompt, call);
+    } else {
+      if (call >= this.responses.length) {
+        throw new Error(`FakeLLM: no scripted response left for call ${call + 1}`);
+      }
+      r = this.responses[call];
+    }
+    if (r instanceof Error) throw r;
+    return r as T;
+  }
+
+  async embed(texts: string[], task: "document" | "query"): Promise<number[][]> {
+    this.embedCalls.push({ texts, task });
+    return this.embedFn(texts, task);
+  }
+}
