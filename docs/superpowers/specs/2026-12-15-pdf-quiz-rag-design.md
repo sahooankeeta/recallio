@@ -112,7 +112,7 @@ grounded generation, evaluation) by writing every step by hand on real, messy da
 | Approach | Trade-off | Decision |
 |---|---|---|
 | Local folder on the backend | Simplest; files lost on most free hosts | Rejected |
-| Supabase Storage, resumable tus upload with a backend-issued signed token | Durable, uploads bypass the API, survive dropped connections; ~3 extra steps | **Chosen** (user plans to deploy, wants resumable) |
+| Supabase Storage, resumable tus upload authorised by the user's Supabase JWT + own-folder storage policy | Durable, uploads bypass the API, survive dropped connections; ~3 extra steps | **Chosen** (user plans to deploy, wants resumable) |
 | PDF bytes in Postgres | Bloats DB | Rejected |
 
 ## Design
@@ -121,18 +121,18 @@ grounded generation, evaluation) by writing every step by hand on real, messy da
 
 1. Frontend `POST /documents/upload-url {name, size, fingerprint}` (fingerprint =
    `lastModified-size-name`) → backend checks JWT, validates `.pdf` name and size ≤ 20 MB,
-   creates a `Document` (`status=pending_upload`, stores the fingerprint), calls Supabase
-   `createSignedUploadUrl("{user_id}/{document_id}.pdf")` with the secret key, and
-   returns `{document_id, path, token}`. If a `pending_upload` document with the same
-   fingerprint already exists for this user, it returns that document and path with a fresh
-   token instead (this is what makes resume work across refreshes).
+   creates a `Document` (`status=pending_upload`, stores the fingerprint) and returns
+   `{document_id, path: "{user_id}/{document_id}.pdf", bucket}`. If a `pending_upload` document
+   with the same fingerprint already exists for this user, it returns that document and path
+   (this is what makes resume work across refreshes).
 2. **Resumable upload (user's request)**: the frontend uploads directly to Supabase's tus
    endpoint with the existing `tus-js-client` setup in `frontend/src/upload.ts` (6 MB chunks,
    retries, resume from localStorage fingerprint), changed to: `objectName` = the `path`
-   from step 1, header `x-signature: <token>` (documented Supabase "presigned resumable
-   upload"), keep `apikey` = publishable key. `VITE_SUPABASE_URL` and
-   `VITE_SUPABASE_PUBLISHABLE_KEY` stay; the secret key never reaches the browser.
-   - Signed tokens last 2 hours; resuming later works because step 1 issues a new one.
+   from step 1, headers `apikey` = publishable key and `Authorization: Bearer <user's
+   Supabase access token>`. A storage policy lets an authenticated user insert only under
+   `recallio/<their uid>/`. The secret key never reaches the browser.
+   - *Changed after the Task 0 spike:* Supabase's tus endpoint ignores presigned
+     `x-signature` tokens (403 under RLS), so the user's own JWT authorises the upload.
    - Supabase keeps partial tus uploads up to 24 hours. `pending_upload` documents older
      than 24 hours are treated as abandoned and deleted (on the next `GET /documents`).
    - **Verify first with a short spike** (not confirmed by the docs): (a) a resumed upload
@@ -261,7 +261,7 @@ top-k values.
   validation, `isDuplicate`), `ask.ts`* (prompt), plus the jobs. (* = user-written core,
   Claude provides naive placeholders.)
 - `backend/src/routes/documents.ts` — `/documents/*`.
-- Frontend: implement `auth.ts`; adapt `upload.ts` (signed token, path from backend); an `api.ts` fetch helper that adds the
+- Frontend: implement `auth.ts`; adapt `upload.ts` (user JWT, path from backend); an `api.ts` fetch helper that adds the
   access token; replace dummy `RECENT_DOCS` / `QUIZZES` with API data; Ask view.
 
 ## Left to the builder

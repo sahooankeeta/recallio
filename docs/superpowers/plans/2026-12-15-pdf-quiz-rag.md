@@ -29,7 +29,7 @@
 ## Review Focus
 
 1. **Answering faster than batches arrive:** the user reaches the last loaded question while `quizStatus=generating`. Expected: a "Loading more questions…" state, auto-advancing when the next question arrives, and no question appearing pre-answered. Tested in Task 11.
-2. **Re-picking the same file after a refresh or failure:** the same fingerprint gives the same document and path with a fresh token, not a duplicate row. A finished upload (status ≠ `pending_upload`) gives a new document. Tested in Task 4.
+2. **Re-picking the same file after a refresh or failure:** the same fingerprint gives the same document and path (tus resumes it), not a duplicate row. A finished upload (status ≠ `pending_upload`) gives a new document. Tested in Task 4.
 3. **Scanned or empty PDF:** `status=failed` with "No text found — scanned PDFs aren't supported yet", and no Gemini calls. Tested in Task 6.
 4. **Clicking "New quiz" twice or on an unprocessed document:** 409, and the existing questions are untouched. Tested in Task 8.
 5. **Gemini returns junk or fails mid-quiz:** earlier questions survive; the quiz is `ready` with what it has, or `failed` only with zero questions. Tested in Task 7.
@@ -58,7 +58,9 @@ Not committed. Throwaway Node script in the scratchpad: `C:\Users\ANKEETA\AppDat
   - (d) Is `x-upsert` needed?
 - [ ] **Step 3:** If (a) fails: in Task 10, `uploadPdf` clears the stored tus fingerprint and restarts on a 401/403 at resume. Tell the user.
 
-> **Spike results:** _(fill in)_
+> **Spike results (2026-12-15):** presigned tus does **not** work: `/storage/v1/upload/resumable` ignores `x-signature`; with the publishable key every create is 403 "new row violates row-level security policy" (anon has no INSERT policy on `storage.objects`). (c) the sign response is `{url, token}`; the token only works for the non-resumable `PUT /object/upload/sign/...`. The bucket rejects `application/octet-stream`.
+>
+> **Ruling (controller):** keep resumable uploads, authorised by the **user's Supabase Auth JWT** instead of a signed token: tus requests send `apikey: <publishable>` + `Authorization: Bearer <user access token>`, and a storage policy lets an authenticated user INSERT only into `recallio/<their uid>/…`. The backend still creates the document row and chooses the path `${userId}/${documentId}.pdf` (so the folder is the uid). No `x-upsert`, no signed upload token. Task 3 drops `createSignedUpload`; Task 4 returns `{document_id, path, bucket}` and adds the policy migration; Task 10 uses the JWT headers.
 
 ---
 
@@ -132,17 +134,16 @@ Not committed. Throwaway Node script in the scratchpad: `C:\Users\ANKEETA\AppDat
 
 **Interfaces:**
 - Produces:
-  - `interface Storage { createSignedUpload(path: string): Promise<string>; signedDownloadUrl(path: string, expiresIn?: number): Promise<string>; download(path: string): Promise<Uint8Array>; delete(path: string): Promise<void> }`.
+  - `interface Storage { signedDownloadUrl(path: string, expiresIn?: number): Promise<string>; download(path: string): Promise<Uint8Array>; delete(path: string): Promise<void> }`.
   - `class SupabaseStorage implements Storage`, with `constructor(opts: {url, secretKey, bucket, fetch?: typeof fetch})`, sending `apikey: <secretKey>` and `Authorization: Bearer <secretKey>`,, using the Storage REST API:
-    - sign upload: `POST /storage/v1/object/upload/sign/{bucket}/{path}` (token field per spike result c)
     - sign download: `POST /storage/v1/object/sign/{bucket}/{path}` with `{expiresIn}`, returning an absolute URL
     - download: `GET /storage/v1/object/{bucket}/{path}`
     - delete: `DELETE /storage/v1/object/{bucket}` with `{prefixes:[path]}`
     - Non-2xx throws `StorageError`.
-  - `FakeStorage`: an in-memory `files: Map`, `tokens: string[]`, `deleted: string[]`, and `put(path, bytes)`.
+  - `FakeStorage`: an in-memory `files: Map`, `deleted: string[]`, and `put(path, bytes)`.
 
 - [ ] **Step 1: Write the failing tests** with an injected fake `fetch`:
-  - `signs upload with secret key`: checks the URL and method, the `apikey` and `Authorization: Bearer <key>` headers, and that the token is returned
+  - `signs download with secret key`: checks the URL and method and the `apikey` and `Authorization: Bearer <key>` headers
   - `download url is absolute`
   - `non-2xx throws StorageError`
 - [ ] **Step 2:** Run `npm test -- storage`. Expected: FAIL.
@@ -155,13 +156,13 @@ Not committed. Throwaway Node script in the scratchpad: `C:\Users\ANKEETA\AppDat
 ### Task 4: Documents routes (upload target, list, get, file URL, delete)
 
 **Files:**
-- Create: `backend/src/routes/documents.ts`, `backend/test/documents.test.ts`
+- Create: `backend/src/routes/documents.ts`, `backend/test/documents.test.ts`, `backend/prisma/migrations/<ts>_storage_upload_policy/migration.sql` (hand-written, applied with `prisma migrate deploy`)
 - Modify: `backend/src/app.ts`
 
 **Interfaces:**
 - Consumes: `requireUser`, `Storage`, `env.MAX_UPLOAD_BYTES`.
 - Produces:
-  - `POST /documents/upload-url` with zod body `{name, size: int, fingerprint}`. Returns `{document_id, path, token, bucket}`. 422 if the name doesn't end `.pdf` (case-insensitive) or the size is ≤ 0 or > max. It reuses this user's `pending_upload` document with the same fingerprint (with a fresh token).
+  - `POST /documents/upload-url` with zod body `{name, size: int, fingerprint}`. Returns `{document_id, path, bucket}`. 422 if the name doesn't end `.pdf` (case-insensitive) or the size is ≤ 0 or > max. It reuses this user's `pending_upload` document with the same fingerprint (same path, so tus can resume).
   - `GET /documents` returns `DocumentOut[]`, newest first. It first deletes this user's `pending_upload` documents older than 24 h, along with their storage objects; storage errors are ignored.
   - `GET /documents/:id` returns `DocumentOut`. `GET /documents/:id/file-url` returns `{url}` (409 unless `processing` or `ready`). `DELETE /documents/:id` returns 204 (storage object, then row).
   - `DocumentOut` (snake_case JSON): `{id, name, size_bytes, pages, status, error, created_at, quiz_status, question_count}`.
@@ -170,7 +171,7 @@ Not committed. Throwaway Node script in the scratchpad: `C:\Users\ANKEETA\AppDat
 - [ ] **Step 1: Write the failing tests**:
   - `upload-url creates pending document with path userId/docId.pdf`
   - `rejects non-pdf and >20MB with 422`
-  - `same fingerprint reuses pending document with a new token`
+  - `same fingerprint reuses pending document and path`
   - `same fingerprint after upload finished creates a new document`
   - `another user's document is 404 for get, file-url and delete; non-UUID id is 404`
   - `list removes pending documents older than 24h and their files`: a 25 h old one is gone with its path in `storage.deleted`; a 1 h old one remains
@@ -178,7 +179,8 @@ Not committed. Throwaway Node script in the scratchpad: `C:\Users\ANKEETA\AppDat
 - [ ] **Step 2:** Run `npm test -- documents`. Expected: FAIL.
 - [ ] **Step 3:** Implement.
 - [ ] **Step 4:** Run the tests (PASS).
-- [ ] **Step 5: Commit** `feat(backend): documents routes with signed resumable upload targets`
+- [ ] **Step 4b: Storage policy + real resumable check.** Migration SQL: `create policy "recallio: users upload own pdfs" on storage.objects for insert to authenticated with check (bucket_id = 'recallio' and (storage.foldername(name))[1] = (select auth.uid())::text);` — no UPDATE/DELETE policy (deletes go through the backend's secret key). Then verify with a throwaway scratchpad script (not committed): create a test user, sign in, tus-upload ~15 MB to `<uid>/<uuid>.pdf` with `apikey: <publishable>` + `Authorization: Bearer <access token>`, abort after the first chunk, resume the same upload URL (expected success); uploading into another uid's folder → 403. If resume needs SELECT on the user's own folder, add a matching `for select` policy and say so. Delete the test objects and user afterwards. Never print keys or tokens.
+- [ ] **Step 5: Commit** `feat(backend): documents routes and per-user storage upload policy`
 
 ---
 
@@ -347,10 +349,10 @@ Not committed. Throwaway Node script in the scratchpad: `C:\Users\ANKEETA\AppDat
 **Interfaces:**
 - Consumes: `apiJson`/`apiFetch` (Task 2); backend routes (Tasks 4, 6, 8, 9).
 - Produces (`documents.ts`):
-  - Types: `DocStatus`, `QuizStatus`, `DocumentOut`, `UploadTarget {document_id, path, token, bucket}`, `QuizQuestion {prompt, options: [string,string,string,string], answer: 0|1|2|3, explanation, page}`, `QuizOut`, `AskResult`.
+  - Types: `DocStatus`, `QuizStatus`, `DocumentOut`, `UploadTarget {document_id, path, bucket}`, `QuizQuestion {prompt, options: [string,string,string,string], answer: 0|1|2|3, explanation, page}`, `QuizOut`, `AskResult`.
   - Functions: `listDocuments`, `getDocument`, `requestUploadTarget(file)` (fingerprint `${file.lastModified}-${file.size}-${file.name}`), `startProcessing`, `deleteDocument`, `getFileUrl`, `startQuiz(id, opts?)`, `getQuiz`, `askDocument`.
   - `pollUntil<T>(fn, done, {intervalMs, signal?, onUpdate?}): Promise<T>`.
-- `upload.ts`: `uploadPdf(file, target: UploadTarget, onProgress): UploadHandle`. It keeps the current tus settings (6 MB, retries, `findPreviousUploads` resume, `removeFingerprintOnSuccess`) and sets `objectName = target.path`, `bucketName = target.bucket`, headers `{apikey, 'x-signature': target.token, 'x-upsert': 'true'}` (per the spike), with no `Authorization` and no `getAccessToken`/`userId`.
+- `upload.ts`: `uploadPdf(file, target: UploadTarget, onProgress): UploadHandle`. It keeps the current tus settings (6 MB, retries, `findPreviousUploads` resume, `removeFingerprintOnSuccess`) and sets `objectName = target.path`, `bucketName = target.bucket`, headers `{apikey: <publishable>, Authorization: 'Bearer ' + await getAccessToken()}` (per the spike ruling; refresh the header in tus `onBeforeRequest` so a long upload survives token refresh), no `x-upsert`, no `userId` parameter.
 - `data.ts`: `UploadedDoc` is replaced by `DocumentOut`, and `RECENT_DOCS` is deleted.
 - UploadPanel flow: `requestUploadTarget`, then `uploadPdf`, then `startProcessing`, then `pollUntil(getDocument, ready|failed, 2000)`. It shows "Uploading n%", then "Reading your PDF…", then ready or the error, plus the privacy note. App loads `listDocuments()` after login; delete calls `deleteDocument`; Preview uses `getFileUrl` and `question_count`.
 
@@ -358,7 +360,7 @@ Not committed. Throwaway Node script in the scratchpad: `C:\Users\ANKEETA\AppDat
 - [ ] **Step 2:** Run `npm test`. Expected: FAIL.
 - [ ] **Step 3:** Implement.
 - [ ] **Step 4:** Run `npm test` and `npm run build` (PASS). Manually: upload a ~15 MB PDF and cut the network partway, then confirm it resumes. Reload mid-upload and re-pick the same file, then confirm it continues. The document reaches `ready`.
-- [ ] **Step 5: Commit** `feat(frontend): documents list, presigned resumable upload, processing status`
+- [ ] **Step 5: Commit** `feat(frontend): documents list, resumable upload, processing status`
 
 ---
 
