@@ -37,6 +37,14 @@ describe("pure helpers", () => {
     expect(pick(0.9)).toEqual([2, 5, 8, 11]);
   });
 
+  it("sampleEvenly never returns empty for non-empty input", () => {
+    const chunks = [
+      { pageStart: 1, text: "x".repeat(5000) },
+      { pageStart: 2, text: "y".repeat(5000) },
+    ];
+    for (const r of [0, 0.5, 0.99]) expect(sampleEvenly(chunks, 10, () => r).length).toBeGreaterThan(0);
+  });
+
   it("parseQuestions maps page and skips bad source", () => {
     const chunks = [
       { pageStart: 4, text: "first" },
@@ -117,5 +125,18 @@ describe("runQuizJob", () => {
     const d = await state(id);
     expect(d.quizStatus).toBe("failed");
     expect(d.quizError).toBe("Couldn't generate questions from this document. Try again.");
+  });
+
+  it("rerun resets stale questions and fails cleanly", async () => {
+    const id = await seedDoc();
+    await prisma.document.update({
+      where: { id },
+      data: { quizStatus: "ready", quizQuestions: [{ prompt: "old" }] },
+    });
+    const llm = new FakeLLM(() => new Error("boom"));
+    await runQuizJob(id, 5, null, depsFor(llm));
+    const d = await state(id);
+    expect(d.quizStatus).toBe("failed");
+    expect(d.quizQuestions as unknown[]).toHaveLength(0);
   });
 });

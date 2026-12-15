@@ -30,6 +30,7 @@ export type RetrievedChunk = {
  * so an off-topic query returns `[]` instead of the least-bad chunks.
  * Results must be best first (smallest distance first).
  */
+// YOUR TURN: rewrite this function (see doc comment).
 export async function searchChunks(
   prisma: PrismaClient,
   documentId: string,

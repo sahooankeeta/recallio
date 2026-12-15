@@ -48,7 +48,7 @@ export function sampleEvenly<T extends ChunkLike>(chunks: T[], maxChars: number,
   const total = chunks.reduce((sum, c) => sum + c.text.length, 0);
   if (total <= maxChars) return chunks;
   const n = Math.ceil(total / maxChars);
-  const offset = Math.floor(rand() * n);
+  const offset = Math.min(Math.floor(rand() * n), chunks.length - 1);
   return chunks.filter((_, i) => i % n === offset);
 }
 
@@ -85,6 +85,7 @@ export const QUIZ_SCHEMA = {
  *  - Tell the model not to repeat anything in the `avoid` list.
  *  - If `topic` is set, focus the questions on that topic.
  */
+// YOUR TURN: rewrite this function (see doc comment).
 export function buildQuizPrompt(chunks: ChunkLike[], n: number, avoid: string[], topic: string | null): string {
   const numbered = chunks.map((c, i) => `[${i + 1}] ${c.text}`).join("\n\n");
   const avoidText = avoid.length > 0 ? `\n\nDo not repeat these questions:\n${avoid.join("\n")}` : "";
@@ -128,6 +129,7 @@ export function parseQuestions(raw: unknown, chunks: ChunkLike[]): Array<{ q: Qu
  *  - `q.quote` really appears in `sourceText` (normalise whitespace first).
  *  - `prompt` and `explanation` are non-empty.
  */
+// YOUR TURN: rewrite this function (see doc comment).
 export function validateQuestion(q: QuizQuestion, sourceText: string): boolean {
   void sourceText;
   return q.options.length === 4 && q.answer >= 0 && q.answer <= 3;
@@ -147,6 +149,7 @@ const norm = (s: string) => s.toLowerCase().replace(/\s+/g, " ").trim();
  * cosine similarity between `newEmb` and each of `keptEmbs` and treat the question as a
  * duplicate when any similarity is >= `threshold`.
  */
+// YOUR TURN: rewrite this function (see doc comment).
 export function isDuplicate(
   newQ: QuizQuestion,
   newEmb: number[],

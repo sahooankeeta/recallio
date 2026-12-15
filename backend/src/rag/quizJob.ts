@@ -35,7 +35,7 @@ export async function runQuizJob(
   const { prisma, llm } = deps;
   const save = (data: Prisma.DocumentUpdateInput) => prisma.document.update({ where: { id: documentId }, data });
   try {
-    await save({ quizStatus: "generating", quizError: null });
+    await save({ quizStatus: "generating", quizError: null, quizQuestions: [] });
 
     let chunks: Chunk[] = await prisma.chunk.findMany({
       where: { documentId },
