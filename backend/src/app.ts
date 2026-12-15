@@ -3,6 +3,7 @@ import Fastify, { type FastifyInstance } from "fastify";
 import { type AuthVerifier, requireUser } from "./auth.js";
 import { env } from "./env.js";
 import type { PrismaClient } from "./generated/prisma/client.js";
+import { documentsRoutes } from "./routes/documents.js";
 import type { Storage } from "./storage.js";
 import type { LLM } from "./types.js";
 
@@ -35,6 +36,8 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   const authed = { preHandler: requireUser(deps.auth) };
 
   app.get("/auth/me", authed, async (req) => ({ id: req.user.id, email: req.user.email }));
+
+  await app.register(documentsRoutes, deps);
 
   return app;
 }
