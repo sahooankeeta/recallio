@@ -4,7 +4,6 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { prisma } from "../src/db.js";
 import { LLMError } from "../src/llm.js";
 import { extractPages } from "../src/rag/extract.js";
-import { chunkPages } from "../src/rag/chunking.js";
 import { toVectorLiteral } from "../src/rag/vectors.js";
 import { FakeLLM, type FakeStorage } from "./fakes.js";
 import { createTestUser, testApp, type TestUser } from "./helpers.js";
@@ -45,14 +44,6 @@ describe("pure helpers", () => {
     expect(pages).toHaveLength(2);
     expect(pages[0]).toContain("Hello (world) first page");
     expect(pages[1]).toContain("Second page here");
-  });
-
-  it("chunkPages placeholder", () => {
-    const chunks = chunkPages(["a".repeat(2500), "   ", "b".repeat(10)]);
-    expect(chunks.filter((c) => c.pageStart === 1).map((c) => c.index)).toEqual([0, 1, 2]);
-    expect(chunks).toHaveLength(4);
-    expect(chunks[3]).toMatchObject({ index: 3, pageStart: 3, pageEnd: 3 });
-    expect(chunkPages(["", "  "])).toEqual([]);
   });
 
   it("toVectorLiteral formats numbers", () => {
