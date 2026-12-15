@@ -1,0 +1,54 @@
+// Recallio database schema (Supabase Postgres + pgvector).
+// Connection URLs live in prisma.config.ts (Prisma 7): migrations use DIRECT_URL,
+// the app's runtime client uses DATABASE_URL through @prisma/adapter-pg (src/db.ts).
+// Users live in Supabase's auth.users (not managed by Prisma); documents.user_id has a
+// hand-written FK to auth.users(id) in the init migration SQL.
+
+generator client {
+  provider        = "prisma-client"
+  output          = "../src/generated/prisma"
+  moduleFormat    = "esm"
+  previewFeatures = ["postgresqlExtensions"]
+}
+
+datasource db {
+  provider   = "postgresql"
+  extensions = [vector(schema: "extensions")]
+}
+
+model Document {
+  id            String   @id @default(uuid()) @db.Uuid
+  userId        String   @map("user_id") @db.Uuid
+  name          String
+  fingerprint   String
+  storagePath   String   @map("storage_path")
+  sizeBytes     Int      @map("size_bytes")
+  pages         Int?
+  status        String   @default("pending_upload")
+  error         String?
+  createdAt     DateTime @default(now()) @map("created_at")
+  quizStatus    String   @default("none") @map("quiz_status")
+  quizTopic     String?  @map("quiz_topic")
+  quizExpected  Int?     @map("quiz_expected")
+  quizQuestions Json     @default("[]") @map("quiz_questions")
+  quizError     String?  @map("quiz_error")
+  chunks        Chunk[]
+
+  @@index([userId])
+  @@index([fingerprint])
+  @@map("documents")
+}
+
+model Chunk {
+  id         Int                          @id @default(autoincrement())
+  documentId String                       @map("document_id") @db.Uuid
+  index      Int
+  pageStart  Int                          @map("page_start")
+  pageEnd    Int                          @map("page_end")
+  text       String
+  embedding  Unsupported("vector(768)")?
+  document   Document                     @relation(fields: [documentId], references: [id], onDelete: Cascade)
+
+  @@index([documentId])
+  @@map("chunks")
+}
