@@ -3,7 +3,8 @@ import Fastify, { type FastifyInstance } from "fastify";
 import { type AuthVerifier, requireUser } from "./auth.js";
 import { env } from "./env.js";
 import type { PrismaClient } from "./generated/prisma/client.js";
-import type { LLM, Storage } from "./types.js";
+import type { Storage } from "./storage.js";
+import type { LLM } from "./types.js";
 
 export type AppDeps = {
   prisma: PrismaClient;

@@ -1,8 +1,5 @@
 // Ports the app depends on. Real implementations and full shapes arrive in later tasks:
-// Storage (Task 3, Supabase Storage), LLM (Task 5, Gemini). Auth lives in src/auth.ts.
-
-/** Placeholder until Task 3. */
-export interface Storage {}
+// LLM (Task 5, Gemini). Storage lives in src/storage.ts, auth in src/auth.ts.
 
 /** Placeholder until Task 5. */
 export interface LLM {}
