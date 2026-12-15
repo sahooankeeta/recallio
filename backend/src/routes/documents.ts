@@ -7,6 +7,7 @@ import { z } from "zod";
 import type { AppDeps } from "../app.js";
 import { requireUser } from "../auth.js";
 import { env } from "../env.js";
+import { runProcessing } from "../rag/processJob.js";
 import type { Document, PrismaClient } from "../generated/prisma/client.js";
 
 /** An error the app's error handler turns into `{detail}` with this status. */
@@ -141,6 +142,21 @@ export const documentsRoutes: FastifyPluginAsync<AppDeps> = async (app, deps) =>
       throw new HttpError(409, "The file isn't available until the upload has finished");
     }
     return { url: await storage.signedDownloadUrl(doc.storagePath) };
+  });
+
+  app.post<{ Params: { id: string } }>("/documents/:id/process", async (req, reply) => {
+    const doc = await getOwnedDocument(prisma, req.user.id, req.params.id);
+    // Atomic claim, so two concurrent requests can't both start a job.
+    const claimed = await prisma.document.updateMany({
+      where: { id: doc.id, userId: req.user.id, status: { in: ["pending_upload", "failed"] } },
+      data: { status: "processing", error: null },
+    });
+    if (claimed.count === 0) throw new HttpError(409, "This document is already processing or ready");
+    // runProcessing never throws, so the un-awaited promise can't cause an unhandled rejection.
+    const job = runProcessing(doc.id, deps);
+    deps.runJob?.(job);
+    // Answer with the claimed state; the job may already have moved the row on.
+    return reply.code(202).send(toDocumentOut({ ...doc, status: "processing", error: null }));
   });
 
   app.delete<{ Params: { id: string } }>("/documents/:id", async (req, reply) => {

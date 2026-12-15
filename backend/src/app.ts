@@ -12,6 +12,8 @@ export type AppDeps = {
   auth: AuthVerifier;
   storage: Storage;
   llm: LLM;
+  /** Receives the background processing promise (tests await it). Default: fire and forget. */
+  runJob?: (p: Promise<void>) => void;
 };
 
 export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
