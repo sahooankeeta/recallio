@@ -121,7 +121,11 @@ export const documentsRoutes: FastifyPluginAsync<AppDeps> = async (app, deps) =>
       await storage.delete(doc.storagePath).catch((err) => req.log.warn({ err }, "stale upload delete failed"));
     }
     if (stale.length) {
-      await prisma.document.deleteMany({ where: { userId, id: { in: stale.map((d) => d.id) } } });
+      // Only the ids whose storage delete was attempted, and only if still pending: a document
+      // that moved on (e.g. to processing) since the findMany above must survive.
+      await prisma.document.deleteMany({
+        where: { userId, status: "pending_upload", id: { in: stale.map((d) => d.id) } },
+      });
     }
     const docs = await prisma.document.findMany({ where: { userId }, orderBy: { createdAt: "desc" } });
     return docs.map(toDocumentOut);
