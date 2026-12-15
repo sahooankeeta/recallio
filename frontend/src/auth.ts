@@ -1,4 +1,8 @@
-// Email/password auth backed by the FastAPI backend (JWT access + refresh tokens).
+// Email/password auth backed by Supabase Auth (supabase-js keeps and refreshes the session).
+
+import type { User as SupabaseUser } from '@supabase/supabase-js'
+import { ApiError } from './api'
+import { supabase } from './supabase'
 
 export type User = { id: string; email: string }
 
@@ -8,39 +12,68 @@ export function isValidEmail(email: string) {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
 }
 
-/** The signed-in user, restored from the refresh-token cookie, or null. */
+function toUser(u: SupabaseUser): User {
+  return { id: u.id, email: u.email ?? '' }
+}
+
+/** The signed-in user from the stored session, or null. */
 export async function currentUser(): Promise<User | null> {
-  // TODO: POST /auth/refresh; 200 → store access token, return user; 401 → null.
-  return null
+  const { data } = await supabase.auth.getSession()
+  return data.session ? toUser(data.session.user) : null
 }
 
-/** Calls back whenever the user signs in or out. Returns an unsubscribe function. */
+/** Calls back whenever the user signs in, signs out, or the session refreshes. Returns an unsubscribe function. */
 export function onAuthChange(cb: (user: User | null) => void): () => void {
-  // TODO: add cb to a listener set; return a function that removes it.
-  void cb
-  return () => {}
+  const { data } = supabase.auth.onAuthStateChange((_event, session) => {
+    cb(session ? toUser(session.user) : null)
+  })
+  return () => data.subscription.unsubscribe()
 }
 
-export async function register(email: string, password: string): Promise<User> {
-  // TODO: POST /auth/register, store access token, notify listeners.
-  void email
-  void password
-  throw new Error('Not implemented')
+/**
+ * Creates an account. Returns the user when signed in right away, or null when
+ * the project requires email confirmation first (no session yet).
+ */
+export async function register(email: string, password: string): Promise<User | null> {
+  const { data, error } = await supabase.auth.signUp({
+    email: email.trim(),
+    password,
+    options: { emailRedirectTo: window.location.origin },
+  })
+  if (error) throw new Error(error.message)
+
+  // With email confirmation on, Supabase doesn't reveal existing accounts as
+  // an error; it returns a user with no identities instead.
+  if (data.user && data.user.identities?.length === 0) {
+    throw new Error('An account with this email already exists.')
+  }
+  return data.session ? toUser(data.session.user) : null
 }
 
 export async function login(email: string, password: string): Promise<User> {
-  // TODO: POST /auth/login, store access token, notify listeners.
-  void email
-  void password
-  throw new Error('Not implemented')
+  const { data, error } = await supabase.auth.signInWithPassword({
+    email: email.trim(),
+    password,
+  })
+  if (error) {
+    throw new Error(
+      error.code === 'invalid_credentials'
+        ? 'Incorrect email or password.'
+        : error.message,
+    )
+  }
+  return toUser(data.user)
 }
 
 export async function logout(): Promise<void> {
-  // TODO: POST /auth/logout, clear access token, notify listeners.
+  const { error } = await supabase.auth.signOut()
+  // If revoking the session server-side failed (e.g. offline), still sign out here.
+  if (error) await supabase.auth.signOut({ scope: 'local' })
 }
 
-/** A valid access token for backend API calls, refreshed when it's about to expire. */
+/** The current access token for backend API calls (supabase-js refreshes it before expiry). */
 export async function getAccessToken(): Promise<string> {
-  // TODO: return in-memory token if not near expiry, else refresh (single in-flight call).
-  throw new Error('Not implemented')
+  const { data } = await supabase.auth.getSession()
+  if (!data.session) throw new ApiError(401, 'Not signed in')
+  return data.session.access_token
 }

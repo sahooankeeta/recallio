@@ -1,8 +1,9 @@
 import cors from "@fastify/cors";
 import Fastify, { type FastifyInstance } from "fastify";
+import { type AuthVerifier, requireUser } from "./auth.js";
 import { env } from "./env.js";
 import type { PrismaClient } from "./generated/prisma/client.js";
-import type { AuthVerifier, LLM, Storage } from "./types.js";
+import type { LLM, Storage } from "./types.js";
 
 export type AppDeps = {
   prisma: PrismaClient;
@@ -12,8 +13,15 @@ export type AppDeps = {
 };
 
 export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
-  void deps; // used by the routes added in later tasks
   const app = Fastify({ logger: process.env.NODE_ENV !== "test" && !process.env.VITEST });
+
+  // One error shape everywhere, so the frontend has a single format: {detail: string}.
+  app.setNotFoundHandler((_req, reply) => reply.code(404).send({ detail: "Not found" }));
+  app.setErrorHandler((err: { statusCode?: number; message?: string }, req, reply) => {
+    const status = err.statusCode && err.statusCode >= 400 && err.statusCode < 600 ? err.statusCode : 500;
+    if (status >= 500) req.log.error(err);
+    return reply.code(status).send({ detail: status >= 500 ? "Internal server error" : (err.message ?? "Error") });
+  });
 
   await app.register(cors, {
     origin: env.CORS_ORIGINS,
@@ -22,6 +30,10 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   });
 
   app.get("/", async (_req, reply) => reply.type("text/plain").send("Hello World"));
+
+  const authed = { preHandler: requireUser(deps.auth) };
+
+  app.get("/auth/me", authed, async (req) => ({ id: req.user.id, email: req.user.email }));
 
   return app;
 }

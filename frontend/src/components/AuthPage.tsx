@@ -60,6 +60,12 @@ export default function AuthPage({ onAuth }: { onAuth: (user: User) => void }) {
       const user = isRegister
         ? await register(email, password)
         : await login(email, password)
+      if (!user) {
+        // Signed up, but the project requires email confirmation before a session exists.
+        setErrors({ form: 'Check your email to confirm your account' })
+        setSubmitting(false)
+        return
+      }
       onAuth(user)
     } catch (err) {
       setErrors({

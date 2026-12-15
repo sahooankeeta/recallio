@@ -1,10 +1,11 @@
 import { buildApp } from "./app.js";
+import { SupabaseAuthVerifier } from "./auth.js";
 import { prisma } from "./db.js";
 import { env } from "./env.js";
-import type { AuthVerifier, LLM, Storage } from "./types.js";
+import type { LLM, Storage } from "./types.js";
 
-// Real auth/storage/LLM implementations replace these in Tasks 2, 3 and 5.
-const auth: AuthVerifier = { verify: async () => null };
+const auth = new SupabaseAuthVerifier(env);
+// Real storage/LLM implementations replace these in Tasks 3 and 5.
 const storage: Storage = {};
 const llm: LLM = {};
 
