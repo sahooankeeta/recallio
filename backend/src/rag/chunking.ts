@@ -22,10 +22,12 @@ type Sentence = { text: string; pageStart: number; pageEnd: number };
  * across line breaks.
  */
 export function chunkPages(pages: string[]): ChunkDraft[] {
+  // Step 1-2: one text, plus the 1-based page of every character, split into sentences.
   const sentences = splitSentences(pages).flatMap(splitLongSentence);
   const chunks: ChunkDraft[] = [];
   let current: Sentence[] = [];
 
+  
   const emit = () =>
     chunks.push({
       index: chunks.length,

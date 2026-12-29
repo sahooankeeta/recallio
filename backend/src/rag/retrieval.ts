@@ -37,14 +37,15 @@ export async function searchChunks(
   queryEmbedding: number[],
   k: number,
 ): Promise<RetrievedChunk[]> {
-  void Prisma;
-  void toVectorLiteral;
-  void queryEmbedding;
-  const rows = await prisma.chunk.findMany({
-    where: { documentId },
-    orderBy: { index: "asc" },
-    take: k,
-    select: { id: true, index: true, pageStart: true, pageEnd: true, text: true },
-  });
-  return rows.map((r) => ({ ...r, distance: 0 }));
+  const MAX_DISTANCE = 0.4
+
+  const literal = toVectorLiteral(queryEmbedding)
+  const rows = await prisma.$queryRaw<RetrievedChunk[]>(Prisma.sql`
+    SELECT id, index, page_start AS "pageStart", page_end AS "pageEnd", text,
+           embedding <=> ${literal}::vector AS distance
+    FROM chunks
+    WHERE document_id = ${documentId}::uuid
+    ORDER BY embedding <=> ${literal}::vector
+    LIMIT ${k}`)
+  return rows.filter((r) => r.distance <= MAX_DISTANCE)
 }

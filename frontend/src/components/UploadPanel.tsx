@@ -8,26 +8,27 @@ import {
   RecallSpot,
 } from './Illustrations'
 import { uploadPdf, type UploadHandle } from '../upload'
+import { getDocument, pollUntil, requestUploadTarget, startProcessing } from '../documents'
+import { ApiError } from '../api'
 
-const MAX_MB = 25
-type Status = 'idle' | 'uploading' | 'done'
+const MAX_MB = 20
+type Status = 'idle' | 'uploading' | 'processing' | 'done'
 
 function formatSize(bytes: number) {
   if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
 }
 
-export default function UploadPanel({ userId }: { userId: string }) {
+export default function UploadPanel() {
   const [file, setFile] = useState<File | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [dragging, setDragging] = useState(false)
   const [status, setStatus] = useState<Status>('idle')
   const [progress, setProgress] = useState(0)
   const uploadRef = useRef<UploadHandle | null>(null)
+  const abortControllerRef = useRef<AbortController | null>(null)
 
-  // Stop any in-flight upload if the panel unmounts (e.g. navigating away).
-  // It resumes from where it left off when the same file is submitted again.
-  useEffect(() => () => uploadRef.current?.abort(), [])
+  useEffect(() => () => {uploadRef.current?.abort();abortControllerRef.current?.abort()}, [])
 
   function pick(candidate: File | undefined) {
     if (!candidate) return
@@ -46,6 +47,10 @@ export default function UploadPanel({ userId }: { userId: string }) {
     setStatus('idle')
     setProgress(0)
     setFile(candidate)
+    abortControllerRef.current?.abort()
+    abortControllerRef.current = null
+    uploadRef.current?.abort()
+    uploadRef.current = null
   }
 
   function onDrop(e: DragEvent<HTMLLabelElement>) {
@@ -62,6 +67,8 @@ export default function UploadPanel({ userId }: { userId: string }) {
   function clear() {
     uploadRef.current?.abort()
     uploadRef.current = null
+    abortControllerRef.current?.abort()
+    abortControllerRef.current = null
     setFile(null)
     setStatus('idle')
     setProgress(0)
@@ -69,25 +76,41 @@ export default function UploadPanel({ userId }: { userId: string }) {
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault()
-    if (!file || status === 'uploading') return
+    if (!file || status !== 'idle') return
     setError(null)
     setStatus('uploading')
 
-    const handle = uploadPdf(file, userId, setProgress)
-    uploadRef.current = handle
+    abortControllerRef.current=new AbortController();
+    const signal=abortControllerRef.current.signal;
+
     try {
+      const target = await requestUploadTarget(file)
+      if (signal.aborted) return
+      const handle = uploadPdf(file, target, setProgress)
+      uploadRef.current = handle
       await handle.done
-      if (uploadRef.current !== handle) return
+      if(signal.aborted) return
+      setStatus('processing');
+      await startProcessing(target.document_id)
+      if(signal.aborted) return
+      const doc = await pollUntil(
+        () => getDocument(target.document_id),
+        (d) => d.status === 'ready' || d.status === 'failed',
+        { intervalMs: 2000, signal },
+      )
+      if(doc.status === 'failed') {
+        setError(doc.error || 'Processing failed. Please try again.')
+        setStatus('idle')
+        setProgress(0)
+        return
+      }
+
       setStatus('done')
     } catch (err) {
-      if (uploadRef.current !== handle) return
+      if (signal.aborted) return
       console.error('[upload] resumable upload failed', err)
-      setError(
-        'Upload interrupted. Hit “Resume upload” to continue where it stopped.',
-      )
+      setError(err instanceof ApiError ? err.message : 'Upload interrupted. Hit “Resume upload” to continue where it stopped.')
       setStatus('idle')
-    } finally {
-      if (uploadRef.current === handle) uploadRef.current = null
     }
   }
 
@@ -154,7 +177,7 @@ export default function UploadPanel({ userId }: { userId: string }) {
           )}
 
           {file && (
-            <div className={`file-chip${status === 'done' ? ' is-done' : ''}`}>
+            <div className={`file-chip${status === 'done' ? ' is-done' : status==='processing'?' is-processing':''}`}>
               <span className="file-chip__icon" aria-hidden="true">
                 PDF
               </span>
@@ -167,7 +190,9 @@ export default function UploadPanel({ userId }: { userId: string }) {
                     ? 'Uploaded — building your cards'
                     : status === 'uploading'
                       ? `${progress}% of ${formatSize(file.size)}`
-                      : formatSize(file.size)}
+                      : status === 'processing'
+                        ? 'Reading your PDF…'
+                        : formatSize(file.size)}
                 </p>
                 {status !== 'idle' && (
                   <span className="progress" aria-hidden="true">
@@ -207,11 +232,13 @@ export default function UploadPanel({ userId }: { userId: string }) {
           >
             {status === 'uploading'
               ? 'Uploading…'
-              : status === 'done'
+              :  status === 'done'
                 ? 'Submitted'
-                : progress > 0
-                  ? 'Resume upload'
-                  : 'Submit PDF'}
+                : status === 'processing'
+                  ? 'Reading your PDF…'
+                  : progress > 0
+                    ? 'Resume upload'
+                    : 'Submit PDF'}
             {status === 'idle' && <ArrowIcon width={20} height={20} />}
           </button>
         </form>

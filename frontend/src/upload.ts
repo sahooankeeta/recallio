@@ -3,10 +3,10 @@
 
 import { Upload } from 'tus-js-client'
 import { getAccessToken } from './auth'
+import type { UploadTarget } from './documents'
 
 const SUPABASE_URL: string = import.meta.env.VITE_SUPABASE_URL
 const SUPABASE_KEY: string = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY
-const PDF_BUCKET: string = import.meta.env.VITE_PDF_BUCKET
 
 // Supabase requires 6 MB chunks for resumable uploads.
 const CHUNK_SIZE = 6 * 1024 * 1024
@@ -24,10 +24,6 @@ function tusEndpoint() {
   return `${base}/storage/v1/upload/resumable`
 }
 
-function safeName(name: string) {
-  return name.replace(/[^\w.-]+/g, '_')
-}
-
 export type UploadHandle = {
   /** Resolves with the object path inside the bucket once the upload finishes. */
   done: Promise<string>
@@ -37,11 +33,11 @@ export type UploadHandle = {
 
 export function uploadPdf(
   file: File,
-  userId: string,
+  target:UploadTarget,
   onProgress: (percent: number) => void,
 ): UploadHandle {
   // Deterministic path so a retry of the same file targets the same object.
-  const objectName = `${userId}/${file.lastModified}-${file.size}-${safeName(file.name)}`
+  const objectName = target.path
 
   let upload: Upload | undefined
   let aborted = false
@@ -56,10 +52,14 @@ export function uploadPdf(
       removeFingerprintOnSuccess: true,
       headers: {
         apikey: SUPABASE_KEY,
-        'x-upsert': 'true',
+        // No x-upsert: the storage policy is INSERT-only, so upserts are rejected.
+      },
+      // The policy checks the user's JWT. Read it per request so it stays fresh on long uploads.
+      onBeforeRequest: async (req) => {
+        req.setHeader('Authorization', `Bearer ${await getAccessToken()}`)
       },
       metadata: {
-        bucketName: PDF_BUCKET,
+        bucketName: target.bucket,
         objectName,
         contentType: file.type || 'application/pdf',
         cacheControl: '3600',

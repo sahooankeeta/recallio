@@ -39,7 +39,7 @@ function App() {
   }
 
   function render() {
-    if (!activeDoc) return <UploadPanel userId={user!.id} />
+    if (!activeDoc) return <UploadPanel />
 
     if (view.kind === 'quiz' && questions) {
       return (

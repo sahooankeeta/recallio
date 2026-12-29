@@ -1,0 +1,104 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+vi.mock('./supabase', () => ({
+  supabase: {
+    auth: {
+      getSession: async () => ({ data: { session: { access_token: 'token-1' } }, error: null }),
+    },
+  },
+}))
+
+const { API_URL } = await import('./api')
+const { getDocument, pollUntil, requestUploadTarget, startProcessing } = await import('./documents')
+
+const fetchMock = vi.fn<typeof fetch>()
+
+function reply(status: number, body: unknown) {
+  fetchMock.mockResolvedValueOnce(new Response(JSON.stringify(body), { status }))
+}
+
+beforeEach(() => {
+  vi.stubGlobal('fetch', fetchMock)
+})
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+  vi.resetAllMocks()
+  vi.useRealTimers()
+})
+
+describe('document calls', () => {
+  it('TODO 1: requestUploadTarget sends name, size and fingerprint as JSON', async () => {
+    const target = { document_id: 'd1', path: 'u1/d1.pdf', bucket: 'pdfs' }
+    reply(200, target)
+    const file = new File(['12345'], 'notes.pdf', { lastModified: 99 })
+
+    expect(await requestUploadTarget(file)).toEqual(target)
+
+    const [url, init] = fetchMock.mock.calls[0]!
+    expect(url).toBe(`${API_URL}/documents/upload-url`)
+    expect(init?.method).toBe('POST')
+    expect(new Headers(init?.headers).get('Content-Type')).toBe('application/json')
+    expect(JSON.parse(init?.body as string)).toEqual({
+      name: 'notes.pdf',
+      size: 5,
+      fingerprint: '99-5-notes.pdf',
+    })
+  })
+
+  it('TODO 2: startProcessing posts without a body or Content-Type', async () => {
+    reply(202, { id: 'd1', status: 'processing' })
+    expect((await startProcessing('d1')).status).toBe('processing')
+
+    const [url, init] = fetchMock.mock.calls[0]!
+    expect(url).toBe(`${API_URL}/documents/d1/process`)
+    expect(init?.method).toBe('POST')
+    expect(init?.body).toBeUndefined()
+    expect(new Headers(init?.headers).has('Content-Type')).toBe(false)
+  })
+
+  it('TODO 3: getDocument reads one document', async () => {
+    reply(200, { id: 'd1', status: 'ready' })
+    expect((await getDocument('d1')).status).toBe('ready')
+
+    const [url, init] = fetchMock.mock.calls[0]!
+    expect(url).toBe(`${API_URL}/documents/d1`)
+    expect(init?.method ?? 'GET').toBe('GET')
+  })
+})
+
+describe('TODO 4: pollUntil', () => {
+  it('stops when done and calls onUpdate each time', async () => {
+    vi.useFakeTimers()
+    let n = 0
+    const fn = vi.fn(async () => ++n)
+    const onUpdate = vi.fn()
+
+    const result = pollUntil(fn, (v) => v === 3, { intervalMs: 2000, onUpdate })
+    // Avoids an unhandled-rejection warning; the assertions below still see the failure.
+    result.catch(() => {})
+    await vi.advanceTimersByTimeAsync(0)
+    expect(fn).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(4000)
+
+    expect(await result).toBe(3)
+    expect(onUpdate.mock.calls).toEqual([[1], [2], [3]])
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(fn).toHaveBeenCalledTimes(3)
+  })
+
+  it('stops and rejects on abort', async () => {
+    vi.useFakeTimers()
+    const controller = new AbortController()
+    const fn = vi.fn(async () => 'processing')
+
+    const result = pollUntil(fn, () => false, { intervalMs: 2000, signal: controller.signal })
+    const outcome = result.catch((e: unknown) => e)
+    await vi.advanceTimersByTimeAsync(0)
+    controller.abort()
+    await vi.advanceTimersByTimeAsync(10_000)
+
+    expect(await outcome).toMatchObject({ name: 'AbortError' })
+    expect(fn).toHaveBeenCalledTimes(1)
+  })
+})
