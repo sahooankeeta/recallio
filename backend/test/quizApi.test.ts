@@ -118,6 +118,20 @@ describe("quiz endpoints", () => {
     expect(jobs).toHaveLength(0);
   });
 
+  it("starts a whole-document quiz while embedding is running", async () => {
+    const { post, jobs } = await setup(new FakeLLM(), { embedStatus: "running" });
+    expect((await post()).statusCode).toBe(202);
+    await Promise.all(jobs);
+  });
+
+  it.each(["running", "failed"])("refuses a topic quiz while embedding is %s", async (embedStatus) => {
+    const { post, jobs } = await setup(new FakeLLM(), { embedStatus });
+    const res = await post({ topic: "bees" });
+    expect(res.statusCode).toBe(409);
+    expect(res.json()).toEqual({ detail: "Still indexing this document. Try again shortly." });
+    expect(jobs).toHaveLength(0);
+  });
+
   it("answers 409 while generating and leaves the questions so far alone", async () => {
     const { post, get, jobs } = await setup(new FakeLLM(), {
       quizStatus: "generating",

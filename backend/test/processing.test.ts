@@ -145,3 +145,44 @@ describe("processing", () => {
     expect((await post(s.app, s.user, id)).statusCode).toBe(409); // ready
   });
 });
+
+describe("embed retry", () => {
+  const retry = (app: FastifyInstance, user: TestUser, id: string) =>
+    app.inject({ method: "POST", url: `/documents/${id}/embed`, headers: bearer(user) });
+
+  /** A processed document whose embedStatus is then set to `embedStatus`. */
+  async function processed(embedStatus: string) {
+    const s = await setup();
+    const id = await newDoc(s.user, s.storage, makePdf(["Some real text."]));
+    await post(s.app, s.user, id);
+    await settle();
+    await prisma.document.update({ where: { id }, data: { embedStatus } });
+    return { ...s, id };
+  }
+
+  it("restarts a failed embedding", async () => {
+    const { app, user, id } = await processed("failed");
+    await prisma.$executeRaw`UPDATE chunks SET embedding = NULL WHERE document_id = ${id}::uuid`;
+    const res = await retry(app, user, id);
+    expect(res.statusCode).toBe(202);
+    expect(res.json().embed_status).toBe("running");
+    await settle();
+    const doc = await prisma.document.findUniqueOrThrow({ where: { id } });
+    expect(doc).toMatchObject({ embedStatus: "ready", chunksEmbedded: doc.chunksTotal });
+    await app.close();
+  });
+
+  it.each(["ready", "running"])("answers 409 when embedding is %s", async (embedStatus) => {
+    const { app, user, id } = await processed(embedStatus);
+    const res = await retry(app, user, id);
+    expect(res.statusCode).toBe(409);
+    expect(res.json()).toEqual({ detail: "This document doesn't need indexing" });
+    await app.close();
+  });
+
+  it("hides another user's document", async () => {
+    const { app, id } = await processed("failed");
+    expect((await retry(app, await createTestUser(), id)).statusCode).toBe(404);
+    await app.close();
+  });
+});

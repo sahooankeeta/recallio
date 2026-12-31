@@ -7,6 +7,7 @@ import { z } from "zod";
 import type { AppDeps } from "../app.js";
 import { requireUser } from "../auth.js";
 import { env } from "../env.js";
+import { runEmbedding } from "../rag/embedJob.js";
 import { runProcessing } from "../rag/processJob.js";
 import { type QuizQuestion, toPublic } from "../rag/quiz.js";
 import { runQuizJob } from "../rag/quizJob.js";
@@ -196,10 +197,28 @@ export const documentsRoutes: FastifyPluginAsync<AppDeps> = async (app, deps) =>
     return reply.code(202).send(toDocumentOut({ ...doc, status: "processing", error: null }));
   });
 
+  app.post<{ Params: { id: string } }>("/documents/:id/embed", async (req, reply) => {
+    const doc = await getOwnedDocument(prisma, req.user.id, req.params.id);
+    // Atomic claim, so two concurrent requests can't both start a job.
+    const claimed = await prisma.document.updateMany({
+      where: { id: doc.id, userId: req.user.id, status: "ready", embedStatus: "failed" },
+      data: { embedStatus: "running" },
+    });
+    if (claimed.count === 0) throw new HttpError(409, "This document doesn't need indexing");
+    // runEmbedding never throws, so the un-awaited promise can't cause an unhandled rejection.
+    const job = runEmbedding(doc.id, deps);
+    deps.runJob?.(job);
+    return reply.code(202).send(toDocumentOut({ ...doc, embedStatus: "running" }));
+  });
+
   app.post<{ Params: { id: string } }>("/documents/:id/quiz", async (req, reply) => {
     const { count, topic } = parseOr422(QuizBody, req.body ?? {});
     const doc = await getOwnedDocument(prisma, req.user.id, req.params.id);
     if (doc.status !== "ready") throw new HttpError(409, "Document isn't ready yet");
+    // Only a topic quiz searches the embeddings; a whole-document quiz just reads the text.
+    if (topic && doc.embedStatus !== "ready") {
+      throw new HttpError(409, "Still indexing this document. Try again shortly.");
+    }
 
     const fresh = { quizStatus: "generating", quizTopic: topic, quizExpected: count, quizQuestions: [], quizError: null };
     // Atomic claim, so two concurrent requests can't both start a job.
