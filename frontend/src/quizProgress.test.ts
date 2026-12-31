@@ -54,5 +54,7 @@ describe('progressLabel', () => {
   it('counts expected questions while loading and real ones once ready', () => {
     expect(progressLabel(quiz(3, { expected: 5, loading: 2 }), 0)).toBe('Question 1 of 5 · 2 more loading…')
     expect(progressLabel(short, 2)).toBe('Question 3 of 9')
+    // Waiting for the last status update after answering everything.
+    expect(progressLabel(quiz(5, { expected: 5 }), 5)).toBe('Question 5 of 5')
   })
 })

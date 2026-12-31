@@ -907,6 +907,22 @@
   background: var(--orange);
 }
 
+.dots__dot.is-loading {
+  background: var(--peach);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .dots__dot.is-loading {
+    animation: blink 1.2s ease-in-out infinite;
+  }
+}
+
+@keyframes blink {
+  50% {
+    opacity: 0.3;
+  }
+}
+
 .dots__dot.is-correct {
   background: var(--teal);
 }
@@ -1328,8 +1344,15 @@
   color: var(--teal-deep);
 }
 
-.result__actions .submit {
+.result__actions {
+  display: grid;
+  gap: 10px;
+}
+
+.result__actions .submit,
+.result__actions .ghost-btn {
   width: 100%;
+  justify-content: center;
 }
 
 /* ---------- Steps ---------- */
@@ -1498,4 +1521,26 @@
 .embed-retry:focus-visible {
   outline: 3px solid var(--ink);
   outline-offset: 2px;
+}
+
+/* Quiz header and waiting states */
+.quiz-doc {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.quiz-wait {
+  display: grid;
+  flex: 1;
+  place-content: center;
+  justify-items: center;
+  gap: 16px;
+  min-height: 240px;
+  text-align: center;
+}
+
+.quiz-wait__text {
+  font-size: 20px;
+  font-weight: 800;
 }

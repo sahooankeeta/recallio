@@ -40,6 +40,7 @@ export function barStates(quiz: QuizOut, index: number, answers: Answers): BarSt
 }
 
 export function progressLabel(quiz: QuizOut, index: number): string {
-  const label = `Question ${index + 1} of ${barCount(quiz)}`
+  const total = barCount(quiz)
+  const label = `Question ${Math.min(index + 1, total)} of ${total}`
   return quiz.loading > 0 ? `${label} · ${quiz.loading} more loading…` : label
 }

@@ -7,7 +7,8 @@ import AuthPage from './components/AuthPage'
 import { currentUser, logout, onAuthChange, type User } from './auth'
 import type { View } from './data'
 import { useDocuments } from './useDocuments'
-import { QUIZZES } from './quizzes'
+import { ApiError } from './api'
+import { startQuiz } from './documents'
 import './App.css'
 
 function App() {
@@ -21,12 +22,9 @@ function App() {
   }, [])
   const [view, setView] = useState<View>({ kind: 'upload' })
   const { docs, error, refresh, remove, removeAll, retryEmbed } = useDocuments(user?.id)
-  // Bumped on "Retake" so the quiz remounts with fresh state.
-  const [attempt, setAttempt] = useState(0)
 
   const activeDoc =
     view.kind === 'upload' ? undefined : docs.find((d) => d.id === view.docId)
-  const questions = activeDoc ? QUIZZES[activeDoc.id] : undefined
 
   function deleteDoc(id: string) {
     void remove(id)
@@ -39,7 +37,18 @@ function App() {
     setView({ kind: 'upload' })
   }
 
+  /** Opens the document's quiz, generating one first if it has none. Only ever runs on a click. */
   async function openQuiz(docId: string) {
+    const quizStatus = docs.find((d) => d.id === docId)?.quiz_status ?? 'none'
+    if (quizStatus === 'none' || quizStatus === 'failed') {
+      try {
+        await startQuiz(docId)
+      } catch (err) {
+        // Already being generated (say, from another tab): just open it.
+        if (!(err instanceof ApiError && err.message === 'A quiz is already being generated')) throw err
+      }
+      await refresh()
+    }
     setView({ kind: 'quiz', docId })
   }
 
@@ -54,13 +63,13 @@ function App() {
         />
       )
 
-    if (view.kind === 'quiz' && questions) {
+    if (view.kind === 'quiz') {
       return (
         <QuizPanel
-          key={`${activeDoc.id}-${attempt}`}
+          key={activeDoc.id}
           doc={activeDoc}
-          questions={questions}
-          onRetake={() => setAttempt((a) => a + 1)}
+          onRetryEmbed={retryEmbed}
+          onChanged={refresh}
           onExit={() => setView({ kind: 'preview', docId: activeDoc.id })}
         />
       )

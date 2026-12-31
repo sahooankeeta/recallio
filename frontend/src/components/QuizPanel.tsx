@@ -1,6 +1,14 @@
-import { useEffect, useState } from 'react'
-import type { DocumentOut } from '../documents'
-import type { Question } from '../quizzes'
+import { useEffect, useState, type ReactNode } from 'react'
+import type { DocumentOut, QuizQuestion } from '../documents'
+import {
+  barStates,
+  progressLabel,
+  quizStep,
+  type Answers,
+  type BarState,
+} from '../quizProgress'
+import { useQuiz } from '../useQuiz'
+import EmbedRing from './EmbedRing'
 import { ArrowIcon, CheckIcon, CloseIcon } from './Icons'
 import {
   GrowIllustration,
@@ -10,48 +18,73 @@ import {
 
 type QuizPanelProps = {
   doc: DocumentOut
-  questions: Question[]
-  onRetake: () => void
   onExit: () => void
+  onRetryEmbed: (id: string) => void
+  /** Called when the quiz's status changes, so the document list can catch up. */
+  onChanged: () => Promise<void>
 }
 
 const LETTERS = ['A', 'B', 'C', 'D'] as const
 
+const BAR_CLASS: Record<BarState, string> = {
+  correct: 'is-correct',
+  wrong: 'is-wrong',
+  current: 'is-current',
+  loading: 'is-loading',
+  plain: '',
+}
+
 export default function QuizPanel({
   doc,
-  questions,
-  onRetake,
   onExit,
+  onRetryEmbed,
+  onChanged,
 }: QuizPanelProps) {
-  const total = questions.length
   const [index, setIndex] = useState(0)
-  const [answers, setAnswers] = useState<(number | null)[]>(() =>
-    Array(total).fill(null),
-  )
-  const [finished, setFinished] = useState(false)
+  const [answers, setAnswers] = useState<Answers>([])
+  const [restarting, setRestarting] = useState(false)
+  const { quiz, error, restart } = useQuiz(doc.id, index)
 
+  const status = quiz?.status
+  useEffect(() => {
+    if (status) void onChanged()
+  }, [status, onChanged])
+
+  const questions = quiz?.questions ?? []
   const question = questions[index]
-  const selected = answers[index]
+  const selected = answers[index] ?? null
   const answered = selected !== null
-  const isCorrect = answered && selected === question.answer
-  const score = answers.filter((a, i) => a === questions[i].answer).length
-  const isLast = index === total - 1
+  const isCorrect = answered && selected === question?.answer
+  const isLast = status === 'ready' && index === questions.length - 1
 
   function choose(option: number) {
-    if (answered || finished) return
-    setAnswers((prev) => prev.map((a, i) => (i === index ? option : a)))
+    if (!question || answered) return
+    setAnswers((prev) => {
+      const copy = [...prev]
+      copy[index] = option
+      return copy
+    })
   }
 
   function next() {
-    if (!answered) return
-    if (isLast) setFinished(true)
-    else setIndex((i) => i + 1)
+    if (answered) setIndex((i) => i + 1)
+  }
+
+  function retake() {
+    setIndex(0)
+    setAnswers([])
+  }
+
+  async function newQuiz() {
+    setRestarting(true)
+    if (await restart()) retake()
+    setRestarting(false)
   }
 
   // Keyboard: 1–4 or A–D to answer, Enter to continue.
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
-      if (finished || e.metaKey || e.ctrlKey || e.altKey) return
+      if (!question || e.metaKey || e.ctrlKey || e.altKey) return
       const key = e.key.toLowerCase()
       const pos = ['1', '2', '3', '4'].indexOf(key)
       const letter = ['a', 'b', 'c', 'd'].indexOf(key)
@@ -65,61 +98,103 @@ export default function QuizPanel({
     return () => window.removeEventListener('keydown', onKey)
   })
 
-  if (finished) {
+  if (quiz && questions.length > 0 && quizStep(index, questions.length, quiz.status) === 'finished') {
     return (
       <QuizResult
         doc={doc}
         questions={questions}
         answers={answers}
-        score={score}
-        onRetake={onRetake}
+        expected={quiz.expected}
+        error={error}
+        restarting={restarting}
+        onRetake={retake}
+        onNewQuiz={newQuiz}
         onExit={onExit}
       />
     )
   }
 
-  return (
+  const noQuiz = status === 'failed' || status === 'none'
+  const frame = (title: ReactNode, body: ReactNode) => (
     <div className="page">
       <header className="topbar topbar--row">
         <div className="topbar__text">
-          <p className="topbar__eyebrow topbar__title--doc">
-            Quiz · {doc.name}
-          </p>
-          <h1 className="topbar__title">
-            Question {index + 1} <span className="muted">of {total}</span>
-          </h1>
+          <div className="quiz-doc">
+            <p className="topbar__eyebrow topbar__title--doc">
+              Quiz · {doc.name}
+            </p>
+            <EmbedRing doc={doc} onRetry={onRetryEmbed} />
+          </div>
+          <h1 className="topbar__title">{title}</h1>
         </div>
         <button type="button" className="ghost-btn" onClick={onExit}>
           <CloseIcon width={18} height={18} />
           Quit quiz
         </button>
       </header>
-
       <section className="quiz">
-        <div className="question-card">
+        <div className="question-card">{body}</div>
+
+        <aside className="quiz-side">
+          <ThinkingIllustration />
+          <p className="quiz-side__tip">
+            Try to answer before you look at the options — retrieving from
+            memory is what makes it stick.
+          </p>
+        </aside>
+      </section>
+    </div>
+  )
+
+  if (noQuiz) {
+    return frame(
+      'No questions yet',
+      <div className="quiz-wait">
+        <p className="form__error" role="alert">
+          {error ?? quiz?.error ?? 'This PDF doesn’t have a quiz yet.'}
+        </p>
+        <button
+          type="button"
+          className="submit"
+          onClick={newQuiz}
+          disabled={restarting}
+        >
+          {restarting ? 'Starting…' : status === 'none' ? 'Start quiz' : 'Try again'}
+        </button>
+      </div>,
+    )
+  }
+
+  const bars = quiz ? barStates(quiz, index, answers) : []
+
+  return frame(
+    quiz && questions.length > 0 ? progressLabel(quiz, index) : 'Your quiz',
+    <>
           <ol className="dots" aria-label="Progress">
-            {questions.map((q, i) => {
-              const a = answers[i]
-              const state =
-                a === null
-                  ? i === index
-                    ? 'is-current'
-                    : ''
-                  : a === q.answer
-                    ? 'is-correct'
-                    : 'is-wrong'
-              return (
-                <li key={i} className={`dots__dot ${state}`}>
-                  <span className="sr-only">
-                    Question {i + 1}
-                    {state === 'is-correct' && ', correct'}
-                    {state === 'is-wrong' && ', wrong'}
-                  </span>
-                </li>
-              )
-            })}
+            {bars.map((state, i) => (
+              <li key={i} className={`dots__dot ${BAR_CLASS[state]}`}>
+                <span className="sr-only">
+                  Question {i + 1}
+                  {state === 'correct' && ', correct'}
+                  {state === 'wrong' && ', wrong'}
+                  {state === 'loading' && ', loading'}
+                </span>
+              </li>
+            ))}
           </ol>
 
+          {!question ? (
+            <div className="quiz-wait" role="status">
+              <p className="quiz-wait__text">
+                {!quiz
+                  ? 'Opening your quiz…'
+                  : questions.length === 0
+                    ? 'Writing your first questions…'
+                    : 'Loading more questions…'}
+              </p>
+              {error && <p className="form__error">{error} Trying again…</p>}
+            </div>
+          ) : (
           <div className="question-card__body">
             <h2 className="question-card__prompt">{question.prompt}</h2>
 
@@ -179,7 +254,6 @@ export default function QuizPanel({
                     <p className="feedback__title">
                       {isCorrect ? 'Correct! Nice recall.' : 'Not quite.'}
                     </p>
-                    <p>{question.explanation}</p>
                   </div>
                   <button
                     type="button"
@@ -194,26 +268,20 @@ export default function QuizPanel({
               ) : null}
             </div>
           </div>
-        </div>
-
-        <aside className="quiz-side">
-          <ThinkingIllustration />
-          <p className="quiz-side__tip">
-            Try to answer before you look at the options — retrieving from
-            memory is what makes it stick.
-          </p>
-        </aside>
-      </section>
-    </div>
+          )}
+    </>,
   )
 }
 
 type ResultProps = {
   doc: DocumentOut
-  questions: Question[]
-  answers: (number | null)[]
-  score: number
+  questions: QuizQuestion[]
+  answers: Answers
+  expected: number
+  error: string | null
+  restarting: boolean
   onRetake: () => void
+  onNewQuiz: () => void
   onExit: () => void
 }
 
@@ -221,11 +289,15 @@ function QuizResult({
   doc,
   questions,
   answers,
-  score,
+  expected,
+  error,
+  restarting,
   onRetake,
+  onNewQuiz,
   onExit,
 }: ResultProps) {
   const total = questions.length
+  const score = questions.filter((q, i) => answers[i] === q.answer).length
   const pct = Math.round((score / total) * 100)
   const great = pct >= 70
   const headline =
@@ -263,6 +335,11 @@ function QuizResult({
           {great ? <TrophyIllustration /> : <GrowIllustration />}
           <h2>{headline}</h2>
           <p>{message}</p>
+          {total < expected && (
+            <p className="muted">
+              Generated {total} of {expected}
+            </p>
+          )}
         </div>
 
         <div className="result__card">
@@ -340,9 +417,27 @@ function QuizResult({
           </ol>
 
           <div className="result__actions">
-            <button type="button" className="submit" onClick={onRetake}>
+            {error && (
+              <p className="form__error" role="alert">
+                {error}
+              </p>
+            )}
+            <button
+              type="button"
+              className="submit"
+              onClick={onRetake}
+              disabled={restarting}
+            >
               Retake quiz
               <ArrowIcon width={20} height={20} />
+            </button>
+            <button
+              type="button"
+              className="ghost-btn"
+              onClick={onNewQuiz}
+              disabled={restarting}
+            >
+              {restarting ? 'Starting…' : 'New quiz'}
             </button>
           </div>
         </div>
