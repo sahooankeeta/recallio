@@ -9,7 +9,11 @@ export interface LLM {
 }
 
 export class LLMError extends Error {
-  constructor(message: string) {
+  constructor(
+    message: string,
+    /** Busy, rate-limited or unreachable: the same request may work in a minute. */
+    readonly temporary = false,
+  ) {
     super(message);
     this.name = "LLMError";
   }
@@ -164,6 +168,7 @@ export class GeminiLLM implements LLM {
   ): Promise<R> {
     const models = singleModel ? [primary] : [primary, ...this.opts.fallbackModels];
     const failures: string[] = [];
+    let temporary = false;
     for (const model of models) {
       for (let attempt = 0; attempt < 2; attempt++) {
         await this.opts.limiter.acquire();
@@ -173,6 +178,7 @@ export class GeminiLLM implements LLM {
           const outcome = classify(err);
           if (outcome === "fatal") throw new LLMError(`Gemini request failed: ${describe(err)}`);
           failures.push(`${model}: ${describe(err)}`);
+          if (outcome === "retry") temporary = true;
           if (outcome === "next") break;
           if (attempt === 0 && this.retryDelayMs > 0) {
             await new Promise((resolve) => setTimeout(resolve, this.retryDelayMs));
@@ -180,7 +186,7 @@ export class GeminiLLM implements LLM {
         }
       }
     }
-    throw new LLMError(`Gemini: no model answered (${failures.join("; ")})`);
+    throw new LLMError(`Gemini: no model answered (${failures.join("; ")})`, temporary);
   }
 }
 

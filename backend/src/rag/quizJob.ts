@@ -138,14 +138,22 @@ async function generateBatches(documentId: string, plan: Plan, deps: AppDeps, ra
     if (valid.length === 0) return;
     // Embed earlier questions that have no vector yet in the same request as the new ones.
     const missing = kept.slice(keptEmbs.length);
-    const embs = await llm.embed([...missing, ...valid].map(dedupText), "document");
-    keptEmbs.push(...embs.splice(0, missing.length));
+    let embs: number[][] | null = null;
+    try {
+      embs = await llm.embed([...missing, ...valid].map(dedupText), "document");
+      keptEmbs.push(...embs.splice(0, missing.length));
+    } catch (err) {
+      // Usually the PDF's own embedding has used up the quota. Good questions matter more than
+      // spotting rewordings, so compare just the wording this time.
+      console.error(`quiz questions for document ${documentId} could not be embedded:`, err);
+    }
     for (let i = 0; i < valid.length && limit > 0; i++) {
       const cand = valid[i] as QuizQuestion;
-      const emb = embs[i] as number[];
-      if (isDuplicate(cand, emb, kept, keptEmbs, env.QUIZ_DEDUP_THRESHOLD)) continue;
+      const emb = embs?.[i];
+      // Without a vector, an empty list of kept vectors leaves only the wording check.
+      if (isDuplicate(cand, emb ?? [], kept, emb ? keptEmbs : [], env.QUIZ_DEDUP_THRESHOLD)) continue;
       kept.push(cand);
-      keptEmbs.push(emb);
+      if (emb) keptEmbs.push(emb);
       limit--;
     }
   };

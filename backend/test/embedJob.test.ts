@@ -63,6 +63,27 @@ describe("embedding job", () => {
     expect(await load(id)).toMatchObject({ embedStatus: "ready", chunksEmbedded: 25 });
   });
 
+  it("waits out a temporary limit and carries on", async () => {
+    const id = await seedUnembedded(25);
+    const llm = beforeEmbed(new FakeLLM(), async (call) => {
+      if (call === 1 || call === 2) throw new LLMError("quota", true);
+    });
+    await runEmbedding(id, depsFor(llm), 0);
+    expect(await load(id)).toMatchObject({ embedStatus: "ready", chunksEmbedded: 25 });
+  });
+
+  it("gives up on a limit that doesn't clear", async () => {
+    const id = await seedUnembedded(5);
+    let calls = 0;
+    const llm = beforeEmbed(new FakeLLM(), async () => {
+      calls++;
+      throw new LLMError("quota", true);
+    });
+    await runEmbedding(id, depsFor(llm), 0);
+    expect(calls).toBe(4); // the first try and three more
+    expect(await load(id)).toMatchObject({ status: "ready", embedStatus: "failed" });
+  });
+
   it("ends quietly when the document is deleted mid-job", async () => {
     const id = await seedUnembedded(3);
     const llm = beforeEmbed(new FakeLLM(), async () => {

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { prisma } from "../src/db.js";
+import { LLMError } from "../src/llm.js";
 import { loadingCount, parseQuestions, planBatches, sampleEvenly, splitSections, toPublic, type QuizQuestion } from "../src/rag/quiz.js";
 import { continueQuizJob, runQuizJob } from "../src/rag/quizJob.js";
 import { FakeLLM } from "./fakes.js";
@@ -102,6 +103,20 @@ describe("runQuizJob", () => {
     });
     await runQuizJob(id, 5, null, depsFor(llm));
     expect(llm.prompts.length).toBeLessThanOrEqual(3);
+    const d = await state(id);
+    expect(d.quizStatus).toBe("ready");
+    expect((d.quizQuestions as QuizQuestion[]).map((x) => x.prompt)).toEqual(["Q1", "Q2", "Q3", "Q4", "Q5"]);
+  });
+
+  it("keeps questions, checking only their wording, when they can't be embedded", async () => {
+    const id = await seedDoc();
+    const llm = new FakeLLM(
+      [{ questions: [q("Q1"), q("Q2"), q("Q3")] }, { questions: [q("  q1 "), q("Q4")] }, { questions: [q("Q5")] }],
+      () => {
+        throw new LLMError("quota", true);
+      },
+    );
+    await runQuizJob(id, 5, null, depsFor(llm));
     const d = await state(id);
     expect(d.quizStatus).toBe("ready");
     expect((d.quizQuestions as QuizQuestion[]).map((x) => x.prompt)).toEqual(["Q1", "Q2", "Q3", "Q4", "Q5"]);
