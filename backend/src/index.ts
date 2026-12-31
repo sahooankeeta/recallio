@@ -3,6 +3,7 @@ import { SupabaseAuthVerifier } from "./auth.js";
 import { prisma } from "./db.js";
 import { env } from "./env.js";
 import { createLLM } from "./llm.js";
+import { findInterrupted, resumeJobs } from "./rag/resumeJobs.js";
 import { SupabaseStorage } from "./storage.js";
 
 const auth = new SupabaseAuthVerifier(env);
@@ -13,7 +14,8 @@ const storage = new SupabaseStorage({
 });
 const llm = createLLM();
 
-const app = await buildApp({ prisma, auth, storage, llm });
+const deps = { prisma, auth, storage, llm };
+const app = await buildApp(deps);
 
 const shutdown = async () => {
   await app.close();
@@ -23,4 +25,9 @@ const shutdown = async () => {
 process.once("SIGINT", shutdown);
 process.once("SIGTERM", shutdown);
 
+// Looked up before listening, so jobs started by new requests aren't mistaken for interrupted ones.
+const interrupted = await findInterrupted(prisma);
 await app.listen({ port: env.PORT, host: "0.0.0.0" });
+
+if (interrupted.length > 0) app.log.info(`resuming ${interrupted.length} interrupted document(s)`);
+void resumeJobs(interrupted, deps);
