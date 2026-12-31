@@ -29,14 +29,6 @@ model Document {
   status          String   @default("pending_upload")
   error           String?
   createdAt       DateTime @default(now()) @map("created_at")
-  quizStatus      String   @default("none") @map("quiz_status")
-  quizTopic       String?  @map("quiz_topic")
-  quizExpected    Int?     @map("quiz_expected")
-  quizQuestions   Json     @default("[]") @map("quiz_questions")
-  quizError       String?  @map("quiz_error")
-  /// Planned question batches that have run, and where the newest batch's questions start.
-  quizBatchesDone Int      @default(0) @map("quiz_batches_done")
-  quizBatchStart  Int      @default(0) @map("quiz_batch_start")
   /// none | running | ready | failed; separate from `status`, which only covers the text.
   embedStatus     String   @default("none") @map("embed_status")
   chunksTotal     Int      @default(0) @map("chunks_total")

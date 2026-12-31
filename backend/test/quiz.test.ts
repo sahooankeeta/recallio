@@ -1,8 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { prisma } from "../src/db.js";
 import { LLMError } from "../src/llm.js";
-import { loadingCount, parseQuestions, planBatches, sampleEvenly, splitSections, toPublic, type QuizQuestion } from "../src/rag/quiz.js";
-import { continueQuizJob, runQuizJob } from "../src/rag/quizJob.js";
+import { parseQuestions, planBatches, sampleEvenly, splitSections } from "../src/rag/quiz.js";
+import { type BatchRequest, generateQuizBatch } from "../src/rag/quizBatch.js";
 import { FakeLLM } from "./fakes.js";
 import "./helpers.js";
 import { depsFor, distinctEmbeddings, q, seedDoc } from "./quizSetup.js";
@@ -13,13 +12,6 @@ describe("pure helpers", () => {
     expect(planBatches(10, 3, 5)).toEqual([3, 5, 2]);
     expect(planBatches(2, 3, 5)).toEqual([2]);
     expect(planBatches(3, 3, 5)).toEqual([3]);
-  });
-
-  it("loadingCount is the size of the batch being generated", () => {
-    expect(loadingCount("generating", [3, 5, 2], 0, 10, 0)).toBe(3);
-    expect(loadingCount("generating", [3, 5, 2], 1, 10, 3)).toBe(5);
-    expect(loadingCount("generating", [3, 2], 2, 5, 4)).toBe(1); // top-up
-    expect(loadingCount("paused", [3, 5, 2], 2, 10, 8)).toBe(0);
   });
 
   it("splitSections proportional", () => {
@@ -59,136 +51,47 @@ describe("pure helpers", () => {
     expect(out).toEqual([q("A?"), q("C?")]);
     expect(parseQuestions(null)).toEqual([]);
   });
-
-  it("toPublic has exactly the public keys", () => {
-    const full = {
-      prompt: "p",
-      options: ["a", "b", "c", "d"],
-      answer: 2,
-      internal: "secret",
-    } satisfies QuizQuestion & { internal: string };
-    expect(Object.keys(toPublic(full)).sort()).toEqual(["answer", "options", "prompt"]);
-  });
 });
 
-async function state(id: string) {
-  return prisma.document.findUniqueOrThrow({ where: { id } });
-}
+const range = (from: number, to: number) =>
+  Array.from({ length: to - from + 1 }, (_, i) => q(`Q${from + i}`)) as BatchRequest["have"];
+const reply = (from: number, to: number) => ({ questions: range(from, to) });
+const run = (id: string, llm: FakeLLM, over: Partial<BatchRequest> = {}) =>
+  generateQuizBatch(id, { count: 10, topic: null, batch: 0, have: [], ...over }, depsFor(llm));
 
-describe("runQuizJob", () => {
-  it("saves first batch before second", async () => {
+// 10 questions are planned as 3 + 5 + 2.
+describe("generateQuizBatch", () => {
+  it("makes one batch per call and says what comes next", async () => {
     const id = await seedDoc();
-    let seen: { n: number; status: string } | null = null;
-    const llm = new FakeLLM(async (_p: string, call: number) => {
-      if (call === 0) return { questions: [q("Q1"), q("Q2"), q("Q3")] };
-      const d = await state(id);
-      seen = { n: (d.quizQuestions as unknown[]).length, status: d.quizStatus };
-      return { questions: [q("Q4"), q("Q5")] };
+    const llm = new FakeLLM([reply(1, 3), reply(4, 8), reply(9, 10)], distinctEmbeddings());
+    expect(await run(id, llm)).toEqual({ questions: range(1, 3), nextBatch: 1, nextSize: 5 });
+    expect(llm.prompts).toHaveLength(1);
+    expect(await run(id, llm, { batch: 1, have: range(1, 3) })).toEqual({
+      questions: range(4, 8), nextBatch: 2, nextSize: 2,
     });
-    // FakeLLM returns the (possibly promise) value as-is; await it through generateJson.
-    await runQuizJob(id, 5, null, depsFor(llm));
-    expect(seen).toEqual({ n: 3, status: "generating" });
-    const d = await state(id);
-    expect(d.quizStatus).toBe("ready");
-    expect(d.quizQuestions as unknown[]).toHaveLength(5);
-    expect((d.quizQuestions as QuizQuestion[])[0]).toEqual(q("Q1"));
-  });
-
-  it("drops duplicate and tops up once", async () => {
-    const id = await seedDoc();
-    const llm = new FakeLLM((_p, call) => {
-      if (call === 0) return { questions: [q("Q1"), q("Q2"), q("Q3")] };
-      if (call === 1) return { questions: [q("  q1 "), q("Q4")] };
-      return { questions: [q("Q5")] };
+    expect(await run(id, llm, { batch: 2, have: range(1, 8) })).toEqual({
+      questions: range(9, 10), nextBatch: null, nextSize: 0,
     });
-    await runQuizJob(id, 5, null, depsFor(llm));
-    expect(llm.prompts.length).toBeLessThanOrEqual(3);
-    const d = await state(id);
-    expect(d.quizStatus).toBe("ready");
-    expect((d.quizQuestions as QuizQuestion[]).map((x) => x.prompt)).toEqual(["Q1", "Q2", "Q3", "Q4", "Q5"]);
-  });
-
-  it("keeps questions, checking only their wording, when they can't be embedded", async () => {
-    const id = await seedDoc();
-    const llm = new FakeLLM(
-      [{ questions: [q("Q1"), q("Q2"), q("Q3")] }, { questions: [q("  q1 "), q("Q4")] }, { questions: [q("Q5")] }],
-      () => {
-        throw new LLMError("quota", true);
-      },
-    );
-    await runQuizJob(id, 5, null, depsFor(llm));
-    const d = await state(id);
-    expect(d.quizStatus).toBe("ready");
-    expect((d.quizQuestions as QuizQuestion[]).map((x) => x.prompt)).toEqual(["Q1", "Q2", "Q3", "Q4", "Q5"]);
-  });
-
-  it("batch error keeps earlier questions", async () => {
-    const id = await seedDoc();
-    const llm = new FakeLLM((_p, call) =>
-      call === 0 ? { questions: [q("Q1"), q("Q2"), q("Q3")] } : new Error("boom"),
-    );
-    await runQuizJob(id, 5, null, depsFor(llm));
-    const d = await state(id);
-    expect(d.quizStatus).toBe("ready");
-    expect(d.quizQuestions as unknown[]).toHaveLength(3);
-  });
-
-  it("all invalid gives failed with message", async () => {
-    const id = await seedDoc();
-    const llm = new FakeLLM(() => ({ questions: [{ prompt: "no options" }] }));
-    await runQuizJob(id, 5, null, depsFor(llm));
-    const d = await state(id);
-    expect(d.quizStatus).toBe("failed");
-    expect(d.quizError).toBe("Couldn't generate questions from this document. Try again.");
-  });
-
-  it("rerun resets stale questions and fails cleanly", async () => {
-    const id = await seedDoc();
-    await prisma.document.update({
-      where: { id },
-      data: { quizStatus: "ready", quizQuestions: [{ prompt: "old" }] },
-    });
-    const llm = new FakeLLM(() => new Error("boom"));
-    await runQuizJob(id, 5, null, depsFor(llm));
-    const d = await state(id);
-    expect(d.quizStatus).toBe("failed");
-    expect(d.quizQuestions as unknown[]).toHaveLength(0);
-  });
-});
-
-describe("one batch ahead (10 questions: 3 + 5 + 2)", () => {
-  const range = (from: number, to: number) =>
-    ({ questions: Array.from({ length: to - from + 1 }, (_, i) => q(`Q${from + i}`)) });
-  const A = range(1, 3);
-  const B = range(4, 8);
-  const C = range(9, 10);
-  const prompts = (d: { quizQuestions: unknown }) => (d.quizQuestions as QuizQuestion[]).map((x) => x.prompt);
-
-  it("pauses one batch ahead, then continues", async () => {
-    const id = await seedDoc();
-    const llm = new FakeLLM([A, B, C], distinctEmbeddings());
-    await runQuizJob(id, 10, null, depsFor(llm));
-    expect(llm.prompts).toHaveLength(2);
-    expect(await state(id)).toMatchObject({ quizStatus: "paused", quizBatchesDone: 2, quizBatchStart: 3 });
-
-    await continueQuizJob(id, depsFor(llm));
     expect(llm.prompts).toHaveLength(3);
-    const d = await state(id);
-    expect(d).toMatchObject({ quizStatus: "ready", quizBatchStart: 8 });
-    expect(prompts(d)).toEqual(range(1, 10).questions.map((x) => x.prompt));
   });
 
-  it("an empty batch is skipped to stay one ahead", async () => {
+  it("embeds questions only once there are earlier ones to compare with", async () => {
     const id = await seedDoc();
-    const llm = new FakeLLM([{ questions: [] }, B, C, A], distinctEmbeddings());
-    await runQuizJob(id, 10, null, depsFor(llm));
-    const d = await state(id);
-    expect(d.quizStatus).toBe("ready");
-    expect(d.quizBatchStart).toBe(5);
-    expect(prompts(d)).toHaveLength(10); // C was the last batch, so the top-up ran too
+    const llm = new FakeLLM([{ questions: [q("Q1"), q(" q1 "), q("Q2")] }, reply(3, 5)], distinctEmbeddings());
+    const first = await run(id, llm);
+    expect(first.questions).toEqual(range(1, 2));
+    expect(llm.embedCalls).toHaveLength(0);
+    await run(id, llm, { batch: 1, have: first.questions });
+    expect(llm.embedCalls.map((c) => c.texts.length)).toEqual([5]); // 2 earlier + 3 new
   });
 
-  it("a later batch drops duplicates of earlier questions", async () => {
+  it("skips a batch that adds nothing", async () => {
+    const id = await seedDoc();
+    const llm = new FakeLLM([{ questions: [] }, reply(4, 8)], distinctEmbeddings());
+    expect(await run(id, llm)).toEqual({ questions: range(4, 8), nextBatch: 2, nextSize: 2 });
+  });
+
+  it("drops repeats and rewordings of the questions it was given, then tops up", async () => {
     const id = await seedDoc();
     // One direction per meaning: the rewording shares Q1's.
     const seen = new Map<string, number>();
@@ -198,35 +101,29 @@ describe("one batch ahead (10 questions: 3 + 5 + 2)", () => {
         if (!seen.has(key)) seen.set(key, seen.size);
         return Array.from({ length: 768 }, (_, i) => (i === seen.get(key) ? 1 : 0));
       });
-    const llm = new FakeLLM([A, B, { questions: [q("Q1 reworded"), q("Q10")] }, { questions: [] }], embed);
-    await runQuizJob(id, 10, null, depsFor(llm));
-    await continueQuizJob(id, depsFor(llm));
-    const d = await state(id);
-    expect(prompts(d)).toContain("Q10");
-    expect(prompts(d)).not.toContain("Q1 reworded");
+    const llm = new FakeLLM([{ questions: [q("  q2 "), q("Q1 reworded")] }, reply(4, 5)], embed);
+    const out = await run(id, llm, { count: 5, batch: 1, have: range(1, 3) });
+    expect(out).toEqual({ questions: range(4, 5), nextBatch: null, nextSize: 0 });
+    expect(llm.prompts[0]).toContain("- Q1\n- Q2\n- Q3");
   });
 
-  it("keeps the questions so far when every later model call fails", async () => {
+  it("checks only the wording when questions can't be embedded", async () => {
     const id = await seedDoc();
-    await runQuizJob(id, 10, null, depsFor(new FakeLLM([A, B], distinctEmbeddings())));
-    await continueQuizJob(id, depsFor(new FakeLLM(() => new Error("boom"))));
-    const d = await state(id);
-    expect(d).toMatchObject({ quizStatus: "ready", quizError: null });
-    expect(prompts(d)).toHaveLength(8);
-  });
-
-  it("keeps the questions so far when the later job itself breaks", async () => {
-    const id = await seedDoc();
-    await runQuizJob(id, 10, null, depsFor(new FakeLLM([A, B], distinctEmbeddings())));
-    const broken = new Proxy(prisma, {
-      get: (target, key) =>
-        key === "chunk"
-          ? { findMany: async () => { throw new Error("db down"); } }
-          : Reflect.get(target, key),
+    const llm = new FakeLLM([{ questions: [q("  q1 "), q("Q4")] }, reply(5, 5)], () => {
+      throw new LLMError("quota", true);
     });
-    await continueQuizJob(id, { ...depsFor(new FakeLLM()), prisma: broken });
-    const d = await state(id);
-    expect(d).toMatchObject({ quizStatus: "ready", quizError: null });
-    expect(prompts(d)).toHaveLength(8);
+    expect((await run(id, llm, { count: 5, batch: 1, have: range(1, 3) })).questions).toEqual(range(4, 5));
+  });
+
+  it("ends the quiz with the earlier questions when later model calls fail", async () => {
+    const id = await seedDoc();
+    const out = await run(id, new FakeLLM(() => new Error("boom")), { batch: 1, have: range(1, 3) });
+    expect(out).toEqual({ questions: [], nextBatch: null, nextSize: 0 });
+  });
+
+  it("throws when there would be no questions at all", async () => {
+    const id = await seedDoc();
+    const llm = new FakeLLM(() => ({ questions: [{ prompt: "no options" }] }));
+    await expect(run(id, llm)).rejects.toThrow("Couldn't generate questions from this document. Try again.");
   });
 });

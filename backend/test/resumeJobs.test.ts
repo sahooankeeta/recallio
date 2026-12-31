@@ -5,7 +5,7 @@ import { findInterrupted, resumeJobs } from "../src/rag/resumeJobs.js";
 import { FakeLLM, FakeStorage } from "./fakes.js";
 import "./helpers.js";
 import { makePdf } from "./pdfs.js";
-import { depsFor, distinctEmbeddings, q, seedDoc } from "./quizSetup.js";
+import { depsFor, seedDoc } from "./quizSetup.js";
 
 const load = (id: string) => prisma.document.findUniqueOrThrow({ where: { id } });
 
@@ -31,19 +31,9 @@ describe("resuming jobs after a restart", () => {
     expect(doc.embedStatus).toBe("ready");
   });
 
-  it("carries on with a quiz, keeping its questions", async () => {
-    const llm = new FakeLLM([{ questions: [q("Q4"), q("Q5")] }], distinctEmbeddings());
-    const { doc } = await resume(
-      { quizStatus: "generating", quizExpected: 5, quizBatchesDone: 1, quizQuestions: [q("Q1"), q("Q2"), q("Q3")] },
-      llm,
-    );
-    expect(doc.quizStatus).toBe("ready");
-    expect(doc.quizQuestions).toHaveLength(5);
-  });
-
-  it("leaves finished, paused and failed work alone", async () => {
+  it("leaves finished and failed work alone", async () => {
     expect((await resume({})).found).toBe(0);
-    expect((await resume({ quizStatus: "paused", embedStatus: "failed" })).found).toBe(0);
+    expect((await resume({ embedStatus: "failed" })).found).toBe(0);
     expect((await resume({ status: "failed" })).found).toBe(0);
   });
 });

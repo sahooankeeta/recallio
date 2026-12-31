@@ -27,8 +27,7 @@ type UploadPanelProps = {
   onDocumentId: (id: string | null) => void
   /** Reloads `docs`; called when the uploaded document's state changes. */
   onChanged: () => Promise<void>
-  /** Generates and opens the quiz. Rejects if it can't start. */
-  onStartQuiz: (id: string) => Promise<void>
+  onStartQuiz: (id: string) => void
   onRetryEmbed: (id: string) => void
 }
 
@@ -45,7 +44,6 @@ export default function UploadPanel({
   const [dragging, setDragging] = useState(false)
   const [status, setStatus] = useState<Status>('idle')
   const [progress, setProgress] = useState(0)
-  const [starting, setStarting] = useState(false)
   const uploadedDoc = docs.find((d) => d.id === documentId)
   const uploadRef = useRef<UploadHandle | null>(null)
   const abortControllerRef = useRef<AbortController | null>(null)
@@ -151,18 +149,6 @@ export default function UploadPanel({
             : 'Upload interrupted. Hit “Resume upload” to continue where it stopped.',
       )
       setStatus('idle')
-    }
-  }
-
-  async function startQuiz() {
-    if (!documentId) return
-    setError(null)
-    setStarting(true)
-    try {
-      await onStartQuiz(documentId)
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Couldn’t start the quiz.')
-      setStarting(false)
     }
   }
 
@@ -286,11 +272,11 @@ export default function UploadPanel({
           <button
             type="button"
             className="submit"
-            onClick={startQuiz}
-            disabled={starting}
+            onClick={() => documentId && onStartQuiz(documentId)}
+            disabled={!uploadedDoc}
           >
-            {starting ? 'Starting…' : 'Start quiz'}
-            {!starting && <ArrowIcon width={20} height={20} />}
+            Start quiz
+            <ArrowIcon width={20} height={20} />
           </button>
           ) : (
           <button

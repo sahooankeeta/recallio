@@ -7,8 +7,6 @@ import { ApiError, apiJson } from "./api"
 export type DocStatus = 'pending_upload' | 'processing' | 'ready' | 'failed'
 
 export type EmbedStatus = 'none' | 'running' | 'ready' | 'failed'
-/** `paused`: a batch is waiting to be answered and more can be requested. */
-export type QuizStatus = 'none' | 'generating' | 'paused' | 'ready' | 'failed'
 
 /** A document as the backend returns it (toDocumentOut in backend/src/routes/documents.ts). */
 export type DocumentOut = {
@@ -21,8 +19,6 @@ export type DocumentOut = {
   status: DocStatus
   error: string | null
   created_at: string
-  quiz_status: QuizStatus
-  question_count: number
   embed_status: EmbedStatus
   chunks_total: number
   chunks_embedded: number
@@ -34,18 +30,16 @@ export type QuizQuestion = {
   answer: 0 | 1 | 2 | 3
 }
 
-/** A quiz as the backend returns it (toQuizOut in backend/src/routes/documents.ts). */
-export type QuizOut = {
-  status: QuizStatus
-  topic: string | null
-  /** How many questions were asked for; `questions` may still be growing towards it. */
+/** One generated batch, as the backend returns it (POST /quiz in backend/src/routes/documents.ts). */
+export type QuizBatch = {
+  /** How many questions the whole quiz should have. */
   expected: number
-  error: string | null
+  /** Only the new questions. */
   questions: QuizQuestion[]
-  /** Position of the newest batch's first question. */
-  batch_start: number
-  /** How many questions are being generated right now. */
-  loading: number
+  /** The batch to ask for next, or null when the quiz is complete. */
+  next_batch: number | null
+  /** How many questions the next batch should bring. */
+  next_size: number
 }
 
 /** Where the backend wants the browser to upload the PDF. */
@@ -103,36 +97,17 @@ export async function retryEmbedding(id: string): Promise<DocumentOut> {
   return apiJson<DocumentOut>(`/documents/${id}/embed`, { method: 'POST' })
 }
 
-/** Generates a new quiz, replacing the document's current one. */
-export async function startQuiz(id: string): Promise<QuizOut> {
-  return apiJson<QuizOut>(`/documents/${id}/quiz`, { method: 'POST' })
-}
+/** What the backend needs to know to continue a quiz. */
+export type QuizSoFar = { count: number; batch: number; questions: QuizQuestion[] }
 
-export async function getQuiz(id: string): Promise<QuizOut> {
-  return apiJson<QuizOut>(`/documents/${id}/quiz`)
-}
-
-/**
- * Makes sure the document has a quiz to open. Asks the backend first, so a quiz made in
- * another tab or on another device is opened rather than replaced.
- */
-export async function ensureQuiz(id: string): Promise<void> {
-  const { status } = await getQuiz(id)
-  if (status !== 'none' && status !== 'failed') return
-  try {
-    await startQuiz(id)
-  } catch (err) {
-    // Another tab got there first: that quiz is the one to open.
-    if (!(err instanceof ApiError && err.message === 'A quiz is already being generated')) throw err
-  }
-}
-
-/** Asks for the next batch of a paused quiz. `have` is the number of questions loaded. */
-export async function nextBatch(id: string, have: number): Promise<QuizOut> {
-  return apiJson<QuizOut>(`/documents/${id}/quiz/next`, {
+/** Generates the next batch of a quiz, or the first one of a new quiz when `soFar` is null. */
+export async function generateQuizBatch(id: string, soFar: QuizSoFar | null): Promise<QuizBatch> {
+  return apiJson<QuizBatch>(`/documents/${id}/quiz`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ have }),
+    ...(soFar && {
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(soFar),
+    }),
   })
 }
 
@@ -148,7 +123,7 @@ export type PollOptions<T> = {
 const OUTAGE_MS = 30_000
 
 /** No answer (offline, backend restarting) or a server error: asking again may work. */
-function isOutage(err: unknown): boolean {
+export function isOutage(err: unknown): boolean {
   return err instanceof ApiError ? err.status >= 500 : err instanceof TypeError
 }
 

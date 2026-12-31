@@ -10,8 +10,8 @@ vi.mock('./supabase', () => ({
 
 const { API_URL, ApiError } = await import('./api')
 const {
-  canRetryProcessing, deleteDocument, ensureProcessing, ensureQuiz, getDocument, getFileUrl, getQuiz, listDocuments, nextBatch,
-  pollUntil, requestUploadTarget, retryEmbedding, startProcessing, startQuiz,
+  canRetryProcessing, deleteDocument, ensureProcessing, generateQuizBatch, getDocument, getFileUrl, listDocuments,
+  pollUntil, requestUploadTarget, retryEmbedding, startProcessing,
 } = await import('./documents')
 
 const fetchMock = vi.fn<typeof fetch>()
@@ -74,8 +74,7 @@ describe('document list, file and quiz calls', () => {
   it.each([
     ['listDocuments', () => listDocuments(), 'GET', '/documents'],
     ['retryEmbedding', () => retryEmbedding('d1'), 'POST', '/documents/d1/embed'],
-    ['startQuiz', () => startQuiz('d1'), 'POST', '/documents/d1/quiz'],
-    ['getQuiz', () => getQuiz('d1'), 'GET', '/documents/d1/quiz'],
+    ['generateQuizBatch', () => generateQuizBatch('d1', null), 'POST', '/documents/d1/quiz'],
   ])('%s calls its route without a body and returns the reply', async (_name, call, method, path) => {
     reply(200, { ok: 1 })
     expect(await call()).toEqual({ ok: 1 })
@@ -97,14 +96,13 @@ describe('document list, file and quiz calls', () => {
     expect(fetchMock.mock.calls[0]![1]?.method).toBe('DELETE')
   })
 
-  it('nextBatch sends how many questions are loaded', async () => {
-    reply(202, { status: 'generating' })
-    await nextBatch('d1', 8)
-    const [url, init] = fetchMock.mock.calls[0]!
-    expect(url).toBe(`${API_URL}/documents/d1/quiz/next`)
-    expect(init?.method).toBe('POST')
+  it('generateQuizBatch sends the quiz so far', async () => {
+    reply(200, { questions: [] })
+    const soFar = { count: 10, batch: 1, questions: [] }
+    await generateQuizBatch('d1', soFar)
+    const init = fetchMock.mock.calls[0]![1]
     expect(new Headers(init?.headers).get('Content-Type')).toBe('application/json')
-    expect(JSON.parse(init?.body as string)).toEqual({ have: 8 })
+    expect(JSON.parse(init?.body as string)).toEqual(soFar)
   })
 })
 
@@ -131,32 +129,6 @@ describe('ensureProcessing', () => {
   it('reports other refusals', async () => {
     reply(404, { detail: 'Document not found' })
     await expect(ensureProcessing('d1')).rejects.toThrow('Document not found')
-  })
-})
-
-describe('ensureQuiz', () => {
-  const methods = () => fetchMock.mock.calls.map(([, init]) => init?.method ?? 'GET')
-
-  it.each(['generating', 'paused', 'ready'])('keeps a quiz that is %s', async (status) => {
-    reply(200, { status })
-    await ensureQuiz('d1')
-    expect(methods()).toEqual(['GET'])
-  })
-
-  it.each(['none', 'failed'])('generates one when the status is %s', async (status) => {
-    reply(200, { status })
-    reply(202, { status: 'generating' })
-    await ensureQuiz('d1')
-    expect(methods()).toEqual(['GET', 'POST'])
-  })
-
-  it('is fine with another tab starting it first, but reports other refusals', async () => {
-    reply(200, { status: 'none' })
-    reply(409, { detail: 'A quiz is already being generated' })
-    await expect(ensureQuiz('d1')).resolves.toBeUndefined()
-    reply(200, { status: 'none' })
-    reply(409, { detail: "Document isn't ready yet" })
-    await expect(ensureQuiz('d1')).rejects.toThrow("Document isn't ready yet")
   })
 })
 

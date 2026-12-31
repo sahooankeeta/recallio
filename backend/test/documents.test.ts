@@ -50,8 +50,6 @@ describe("documents routes", () => {
       status: "pending_upload",
       error: null,
       created_at: doc.createdAt.toISOString(),
-      quiz_status: "none",
-      question_count: 0,
       embed_status: "none",
       chunks_total: 0,
       chunks_embedded: 0,

@@ -7,7 +7,7 @@ import AuthPage from './components/AuthPage'
 import { currentUser, logout, onAuthChange, type User } from './auth'
 import type { View } from './data'
 import { useDocuments } from './useDocuments'
-import { ensureQuiz } from './documents'
+import { clearQuizzes, removeQuiz } from './quizStore'
 import './App.css'
 
 function App() {
@@ -36,6 +36,7 @@ function App() {
 
   function deleteDoc(id: string) {
     if (id === uploadedId) resetUpload()
+    removeQuiz(id)
     void remove(id)
     // Leave the preview/quiz if the open document was the one removed.
     if (view.kind !== 'upload' && view.docId === id) setView({ kind: 'upload' })
@@ -43,14 +44,13 @@ function App() {
 
   function clearAll() {
     if (uploadedId) resetUpload()
+    clearQuizzes()
     void removeAll()
     setView({ kind: 'upload' })
   }
 
-  /** Opens the document's quiz, generating one first if it has none. Only ever runs on a click. */
-  async function openQuiz(docId: string) {
-    await ensureQuiz(docId)
-    await refresh()
+  /** Opens the document's quiz, which continues a saved one or generates a new one. */
+  function openQuiz(docId: string) {
     setView({ kind: 'quiz', docId })
   }
 
@@ -74,7 +74,6 @@ function App() {
           key={activeDoc.id}
           doc={activeDoc}
           onRetryEmbed={retryEmbed}
-          onChanged={refresh}
           onExit={() => setView({ kind: 'preview', docId: activeDoc.id })}
         />
       )
@@ -106,6 +105,7 @@ function App() {
         userEmail={user.email}
         onLogout={async () => {
           await logout()
+          clearQuizzes()
           setUser(null)
           setView({ kind: 'upload' })
         }}

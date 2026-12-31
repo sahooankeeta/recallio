@@ -8,8 +8,7 @@ import { QuizIllustration } from './Illustrations'
 type PreviewPanelProps = {
   doc: DocumentOut
   onBack: () => void
-  /** Opens the quiz, generating one first if needed. Rejects if that can't start. */
-  onStartQuiz: () => Promise<void>
+  onStartQuiz: () => void
   /** Processes a failed PDF again. Rejects if that can't start. */
   onRetry: () => Promise<void>
 }
@@ -22,8 +21,6 @@ export default function PreviewPanel({
 }: PreviewPanelProps) {
   const [url, setUrl] = useState<string | null>(null)
   const [fileError, setFileError] = useState<string | null>(null)
-  const [starting, setStarting] = useState(false)
-  const [quizError, setQuizError] = useState<string | null>(null)
   const [retrying, setRetrying] = useState(false)
   const [retryError, setRetryError] = useState<string | null>(null)
   const failed = doc.status === 'failed'
@@ -40,17 +37,6 @@ export default function PreviewPanel({
       stale = true
     }
   }, [doc.id, failed])
-
-  async function start() {
-    setStarting(true)
-    setQuizError(null)
-    try {
-      await onStartQuiz()
-    } catch (err) {
-      setQuizError(err instanceof Error ? err.message : 'Couldn’t start the quiz.')
-      setStarting(false)
-    }
-  }
 
   async function retry() {
     setRetrying(true)
@@ -134,12 +120,6 @@ export default function PreviewPanel({
             </p>
 
             <dl className="quiz-stats quiz-stats--two">
-              {doc.question_count > 0 && (
-                <div className="quiz-stat quiz-stat--orange">
-                  <dt>Questions</dt>
-                  <dd>{doc.question_count}</dd>
-                </div>
-              )}
               {doc.pages !== null && (
                 <div className="quiz-stat quiz-stat--teal">
                   <dt>Pages</dt>
@@ -148,19 +128,14 @@ export default function PreviewPanel({
               )}
             </dl>
 
-            {quizError && (
-              <p className="form__error" role="alert">
-                {quizError}
-              </p>
-            )}
             <button
               type="button"
               className="submit"
-              onClick={start}
-              disabled={!ready || starting}
+              onClick={onStartQuiz}
+              disabled={!ready}
             >
               <QuizIcon width={20} height={20} />
-              {!ready ? readingLabel(doc) : starting ? 'Starting…' : 'Start quiz'}
+              {!ready ? readingLabel(doc) : 'Start quiz'}
               {ready && <ArrowIcon width={20} height={20} />}
             </button>
           </aside>

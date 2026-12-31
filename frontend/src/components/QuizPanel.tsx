@@ -1,9 +1,8 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, type ReactNode } from 'react'
 import type { DocumentOut, QuizQuestion } from '../documents'
 import {
   barStates,
   progressLabel,
-  quizStep,
   type Answers,
   type BarState,
 } from '../quizProgress'
@@ -20,8 +19,6 @@ type QuizPanelProps = {
   doc: DocumentOut
   onExit: () => void
   onRetryEmbed: (id: string) => void
-  /** Called when the quiz's status changes, so the document list can catch up. */
-  onChanged: () => Promise<void>
 }
 
 const LETTERS = ['A', 'B', 'C', 'D'] as const
@@ -38,48 +35,15 @@ export default function QuizPanel({
   doc,
   onExit,
   onRetryEmbed,
-  onChanged,
 }: QuizPanelProps) {
-  const [index, setIndex] = useState(0)
-  const [answers, setAnswers] = useState<Answers>([])
-  const [restarting, setRestarting] = useState(false)
-  const { quiz, error, restart } = useQuiz(doc.id, index)
-
-  const status = quiz?.status
-  useEffect(() => {
-    if (status) void onChanged()
-  }, [status, onChanged])
-
-  const questions = quiz?.questions ?? []
+  const { quiz, index, answers, loading, error, stuck, step, choose, next, retake, newQuiz, retry } =
+    useQuiz(doc.id)
+  const questions = quiz.questions
   const question = questions[index]
   const selected = answers[index] ?? null
   const answered = selected !== null
   const isCorrect = answered && selected === question?.answer
-  const isLast = status === 'ready' && index === questions.length - 1
-
-  function choose(option: number) {
-    if (!question || answered) return
-    setAnswers((prev) => {
-      const copy = [...prev]
-      copy[index] = option
-      return copy
-    })
-  }
-
-  function next() {
-    if (answered) setIndex((i) => i + 1)
-  }
-
-  function retake() {
-    setIndex(0)
-    setAnswers([])
-  }
-
-  async function newQuiz() {
-    setRestarting(true)
-    if (await restart()) retake()
-    setRestarting(false)
-  }
+  const isLast = quiz.nextBatch === null && index === questions.length - 1
 
   // Keyboard: 1–4 or A–D to answer, Enter to continue.
   useEffect(() => {
@@ -98,15 +62,13 @@ export default function QuizPanel({
     return () => window.removeEventListener('keydown', onKey)
   })
 
-  if (quiz && questions.length > 0 && quizStep(index, questions.length, quiz.status) === 'finished') {
+  if (step === 'finished') {
     return (
       <QuizResult
         doc={doc}
         questions={questions}
         answers={answers}
         expected={quiz.expected}
-        error={error}
-        restarting={restarting}
         onRetake={retake}
         onNewQuiz={newQuiz}
         onExit={onExit}
@@ -114,7 +76,6 @@ export default function QuizPanel({
     )
   }
 
-  const noQuiz = status === 'failed' || status === 'none'
   const frame = (title: ReactNode, body: ReactNode) => (
     <div className="page">
       <header className="topbar topbar--row">
@@ -146,29 +107,25 @@ export default function QuizPanel({
     </div>
   )
 
-  if (noQuiz) {
+  // The questions already loaded can still be answered, so only stop once they run out.
+  if (stuck && !question) {
     return frame(
-      'No questions yet',
+      questions.length > 0 ? 'Couldn’t load more questions' : 'No questions yet',
       <div className="quiz-wait">
         <p className="form__error" role="alert">
-          {error ?? quiz?.error ?? 'This PDF doesn’t have a quiz yet.'}
+          {error}
         </p>
-        <button
-          type="button"
-          className="submit"
-          onClick={newQuiz}
-          disabled={restarting}
-        >
-          {restarting ? 'Starting…' : status === 'none' ? 'Start quiz' : 'Try again'}
+        <button type="button" className="submit" onClick={retry}>
+          Try again
         </button>
       </div>,
     )
   }
 
-  const bars = quiz ? barStates(quiz, index, answers) : []
+  const bars = barStates(quiz, loading, index, answers)
 
   return frame(
-    quiz && questions.length > 0 ? progressLabel(quiz, index) : 'Your quiz',
+    questions.length > 0 ? progressLabel(quiz, loading, index) : 'Your quiz',
     <>
           <ol className="dots" aria-label="Progress">
             {bars.map((state, i) => (
@@ -186,11 +143,9 @@ export default function QuizPanel({
           {!question ? (
             <div className="quiz-wait" role="status">
               <p className="quiz-wait__text">
-                {!quiz
-                  ? 'Opening your quiz…'
-                  : questions.length === 0
-                    ? 'Writing your first questions…'
-                    : 'Loading more questions…'}
+                {questions.length === 0
+                  ? 'Writing your first questions…'
+                  : 'Loading more questions…'}
               </p>
               {error && <p className="form__error">{error} Trying again…</p>}
             </div>
@@ -278,8 +233,6 @@ type ResultProps = {
   questions: QuizQuestion[]
   answers: Answers
   expected: number
-  error: string | null
-  restarting: boolean
   onRetake: () => void
   onNewQuiz: () => void
   onExit: () => void
@@ -290,8 +243,6 @@ function QuizResult({
   questions,
   answers,
   expected,
-  error,
-  restarting,
   onRetake,
   onNewQuiz,
   onExit,
@@ -417,16 +368,10 @@ function QuizResult({
           </ol>
 
           <div className="result__actions">
-            {error && (
-              <p className="form__error" role="alert">
-                {error}
-              </p>
-            )}
             <button
               type="button"
               className="submit"
               onClick={onRetake}
-              disabled={restarting}
             >
               Retake quiz
               <ArrowIcon width={20} height={20} />
@@ -435,9 +380,8 @@ function QuizResult({
               type="button"
               className="ghost-btn"
               onClick={onNewQuiz}
-              disabled={restarting}
             >
-              {restarting ? 'Starting…' : 'New quiz'}
+              New quiz
             </button>
           </div>
         </div>
