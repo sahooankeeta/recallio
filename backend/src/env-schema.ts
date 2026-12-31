@@ -36,7 +36,7 @@ const schema = z.object({
   EMBED_DIM: int(768),
   GEMINI_RPM: int(10),
 
-  QUIZ_DEFAULT_COUNT: int(5),
+  QUIZ_DEFAULT_COUNT: int(10),
   QUIZ_FIRST_BATCH: int(3),
   QUIZ_BATCH_SIZE: int(5),
   QUIZ_DEDUP_THRESHOLD: z.coerce.number().min(0).max(1).default(0.9),
