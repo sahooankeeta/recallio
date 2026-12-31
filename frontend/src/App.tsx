@@ -5,7 +5,8 @@ import PreviewPanel from './components/PreviewPanel'
 import QuizPanel from './components/QuizPanel'
 import AuthPage from './components/AuthPage'
 import { currentUser, logout, onAuthChange, type User } from './auth'
-import { RECENT_DOCS, type UploadedDoc, type View } from './data'
+import type { View } from './data'
+import { useDocuments } from './useDocuments'
 import { QUIZZES } from './quizzes'
 import './App.css'
 
@@ -19,7 +20,7 @@ function App() {
     return onAuthChange(setUser)
   }, [])
   const [view, setView] = useState<View>({ kind: 'upload' })
-  const [docs, setDocs] = useState<UploadedDoc[]>(RECENT_DOCS)
+  const { docs, error, refresh, remove, removeAll, retryEmbed } = useDocuments(user?.id)
   // Bumped on "Retake" so the quiz remounts with fresh state.
   const [attempt, setAttempt] = useState(0)
 
@@ -28,18 +29,30 @@ function App() {
   const questions = activeDoc ? QUIZZES[activeDoc.id] : undefined
 
   function deleteDoc(id: string) {
-    setDocs((prev) => prev.filter((d) => d.id !== id))
+    void remove(id)
     // Leave the preview/quiz if the open document was the one removed.
     if (view.kind !== 'upload' && view.docId === id) setView({ kind: 'upload' })
   }
 
   function clearAll() {
-    setDocs([])
+    void removeAll()
     setView({ kind: 'upload' })
   }
 
+  async function openQuiz(docId: string) {
+    setView({ kind: 'quiz', docId })
+  }
+
   function render() {
-    if (!activeDoc) return <UploadPanel />
+    if (!activeDoc)
+      return (
+        <UploadPanel
+          docs={docs}
+          onChanged={refresh}
+          onStartQuiz={openQuiz}
+          onRetryEmbed={retryEmbed}
+        />
+      )
 
     if (view.kind === 'quiz' && questions) {
       return (
@@ -58,7 +71,7 @@ function App() {
         key={activeDoc.id}
         doc={activeDoc}
         onBack={() => setView({ kind: 'upload' })}
-        onStartQuiz={() => setView({ kind: 'quiz', docId: activeDoc.id })}
+        onStartQuiz={() => openQuiz(activeDoc.id)}
       />
     )
   }
@@ -74,6 +87,7 @@ function App() {
         onNavigate={setView}
         onDelete={deleteDoc}
         onClearAll={clearAll}
+        onRetryEmbed={retryEmbed}
         userEmail={user.email}
         onLogout={async () => {
           await logout()
@@ -81,7 +95,14 @@ function App() {
           setView({ kind: 'upload' })
         }}
       />
-      <main className="main">{render()}</main>
+      <main className="main">
+        {error && (
+          <p className="form__error" role="alert">
+            {error}
+          </p>
+        )}
+        {render()}
+      </main>
     </div>
   )
 }

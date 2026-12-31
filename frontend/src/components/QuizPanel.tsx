@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import type { UploadedDoc } from '../data'
+import type { DocumentOut } from '../documents'
 import type { Question } from '../quizzes'
 import { ArrowIcon, CheckIcon, CloseIcon } from './Icons'
 import {
@@ -9,7 +9,7 @@ import {
 } from './Illustrations'
 
 type QuizPanelProps = {
-  doc: UploadedDoc
+  doc: DocumentOut
   questions: Question[]
   onRetake: () => void
   onExit: () => void
@@ -209,7 +209,7 @@ export default function QuizPanel({
 }
 
 type ResultProps = {
-  doc: UploadedDoc
+  doc: DocumentOut
   questions: Question[]
   answers: (number | null)[]
   score: number

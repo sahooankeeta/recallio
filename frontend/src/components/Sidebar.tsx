@@ -1,14 +1,17 @@
 import { useState } from 'react'
-import type { UploadedDoc, View } from '../data'
+import { sizeLabel, type View } from '../data'
+import type { DocumentOut } from '../documents'
+import EmbedRing from './EmbedRing'
 import { TrashIcon, UploadIcon } from './Icons'
 import { StreakSpot } from './Illustrations'
 
 type SidebarProps = {
   view: View
-  docs: UploadedDoc[]
+  docs: DocumentOut[]
   onNavigate: (view: View) => void
   onDelete: (id: string) => void
   onClearAll: () => void
+  onRetryEmbed: (id: string) => void
   userEmail: string
   onLogout: () => void
 }
@@ -19,6 +22,7 @@ export default function Sidebar({
   onNavigate,
   onDelete,
   onClearAll,
+  onRetryEmbed,
   userEmail,
   onLogout,
 }: SidebarProps) {
@@ -122,10 +126,15 @@ export default function Sidebar({
                         {doc.name}
                       </span>
                       <span className="doc-tile__sub">
-                        {doc.pages} pages · {doc.sizeLabel}
+                        {doc.status === 'processing'
+                          ? 'Reading…'
+                          : doc.status === 'failed'
+                            ? 'Couldn’t read this PDF'
+                            : sizeLabel(doc)}
                       </span>
                     </span>
                   </button>
+                  <EmbedRing doc={doc} onRetry={onRetryEmbed} />
                   <button
                     type="button"
                     className="doc-tile__delete"

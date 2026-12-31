@@ -1450,3 +1450,52 @@
     height: 70vh;
   }
 }
+
+/* Embedding progress */
+.embed-ring {
+  display: inline-block;
+  flex: none;
+  width: 18px;
+  height: 18px;
+  vertical-align: middle;
+}
+
+.embed-ring svg {
+  display: block;
+  transform: rotate(-90deg);
+}
+
+.embed-ring circle {
+  fill: none;
+  stroke-width: 3;
+}
+
+.embed-ring__track {
+  stroke: rgba(43, 35, 80, 0.15);
+}
+
+.embed-ring__fill {
+  stroke: var(--teal);
+  stroke-linecap: round;
+  transition: stroke-dashoffset 0.4s ease-out;
+}
+
+.embed-retry {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: var(--coral);
+  color: var(--white);
+  font-size: 13px;
+  font-weight: 900;
+  line-height: 1;
+  vertical-align: middle;
+}
+
+.embed-retry:focus-visible {
+  outline: 3px solid var(--ink);
+  outline-offset: 2px;
+}
