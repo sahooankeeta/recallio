@@ -8,7 +8,7 @@ import {
   RecallSpot,
 } from './Illustrations'
 import { uploadPdf, type UploadHandle } from '../upload'
-import { getDocument, pollUntil, requestUploadTarget, startProcessing, type DocumentOut } from '../documents'
+import { ensureProcessing, getDocument, pollUntil, requestUploadTarget, type DocumentOut } from '../documents'
 import { formatSize } from '../data'
 import { readingLabel, readingPercent } from '../embedProgress'
 import EmbedRing from './EmbedRing'
@@ -19,7 +19,10 @@ type Status = 'idle' | 'uploading' | 'processing' | 'done'
 
 type UploadPanelProps = {
   docs: DocumentOut[]
-  /** The document this card uploaded. App keeps it, to reset the card when it's deleted. */
+  /**
+   * The document this card uploaded, once the file is fully stored. App keeps it, to reset
+   * the card when it's deleted.
+   */
   documentId: string | null
   onDocumentId: (id: string | null) => void
   /** Reloads `docs`; called when the uploaded document's state changes. */
@@ -98,25 +101,31 @@ export default function UploadPanel({
     e.preventDefault()
     if (!file || status !== 'idle') return
     setError(null)
-    setStatus('uploading')
+    setStatus(documentId ? 'processing' : 'uploading')
 
     abortControllerRef.current=new AbortController();
     const signal=abortControllerRef.current.signal;
 
+    // Already uploaded: a retry only has to read it. Uploading again would add a second copy.
+    let id = documentId
     try {
-      const target = await requestUploadTarget(file)
-      if (signal.aborted) return
-      const handle = uploadPdf(file, target, setProgress)
-      uploadRef.current = handle
-      await handle.done
+      if (!id) {
+        const target = await requestUploadTarget(file)
+        if (signal.aborted) return
+        const handle = uploadPdf(file, target, setProgress)
+        uploadRef.current = handle
+        await handle.done
+        if(signal.aborted) return
+        id = target.document_id
+        onDocumentId(id)
+        setStatus('processing');
+      }
+      const uploadedId = id
+      await ensureProcessing(uploadedId)
       if(signal.aborted) return
-      setStatus('processing');
-      await startProcessing(target.document_id)
-      if(signal.aborted) return
-      onDocumentId(target.document_id)
       void onChanged()
       const doc = await pollUntil(
-        () => getDocument(target.document_id),
+        () => getDocument(uploadedId),
         (d) => d.status === 'ready' || d.status === 'failed',
         { intervalMs: 1000, signal },
       )
@@ -132,8 +141,15 @@ export default function UploadPanel({
       setStatus('done')
     } catch (err) {
       if (signal.aborted) return
-      console.error('[upload] resumable upload failed', err)
-      setError(err instanceof ApiError ? err.message : 'Upload interrupted. Hit “Resume upload” to continue where it stopped.')
+      console.error('[upload] failed', err)
+      if (err instanceof ApiError && err.status === 404) onDocumentId(null) // deleted elsewhere
+      setError(
+        err instanceof ApiError
+          ? err.message
+          : id
+            ? 'Your PDF is uploaded, but we lost the connection while reading it. Hit “Try again” to continue.'
+            : 'Upload interrupted. Hit “Resume upload” to continue where it stopped.',
+      )
       setStatus('idle')
     }
   }
@@ -286,9 +302,11 @@ export default function UploadPanel({
               ? 'Uploading…'
               : status === 'processing'
                   ? readingLabel(uploadedDoc)
-                  : progress > 0
-                    ? 'Resume upload'
-                    : 'Submit PDF'}
+                  : documentId
+                    ? 'Try again'
+                    : progress > 0
+                      ? 'Resume upload'
+                      : 'Submit PDF'}
             {status === 'idle' && <ArrowIcon width={20} height={20} />}
           </button>
           )}

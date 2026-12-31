@@ -62,6 +62,15 @@ export async function startProcessing(id: string): Promise<DocumentOut> {
   return apiJson<DocumentOut>(`/documents/${id}/process`, { method: 'POST' })
 }
 
+/** Like startProcessing, but fine with it having started already (the reply may have been lost). */
+export async function ensureProcessing(id: string): Promise<void> {
+  try {
+    await startProcessing(id)
+  } catch (err) {
+    if (!(err instanceof ApiError && err.status === 409)) throw err
+  }
+}
+
 /** Errors about the PDF itself (processJob.ts in the backend); trying again can't help. */
 const UNREADABLE = ['Could not read this PDF', "No text found — scanned PDFs aren't supported yet"]
 
@@ -135,18 +144,35 @@ export type PollOptions<T> = {
   onUpdate?: (value: T) => void
 }
 
-/** Calls `fn` now and then every `intervalMs` until `done(result)`; returns that result. */
+/** How long polling keeps trying while the backend can't be reached. */
+const OUTAGE_MS = 30_000
+
+/** No answer (offline, backend restarting) or a server error: asking again may work. */
+function isOutage(err: unknown): boolean {
+  return err instanceof ApiError ? err.status >= 500 : err instanceof TypeError
+}
+
+/**
+ * Calls `fn` now and then every `intervalMs` until `done(result)`; returns that result.
+ * Keeps going through outages of up to OUTAGE_MS.
+ */
 export async function pollUntil<T>(
   fn: () => Promise<T>,
   done: (value: T) => boolean,
   options: PollOptions<T>,
 ): Promise<T> {
+  let failures = 0
   while (true) {
     if (options.signal?.aborted) options.signal.throwIfAborted()
-    const value=await fn();
-    if (options.signal?.aborted) options.signal.throwIfAborted()
-    if (options.onUpdate) options.onUpdate(value);
-    if (done(value)) return value;
+    try {
+      const value=await fn();
+      failures = 0
+      if (options.signal?.aborted) options.signal.throwIfAborted()
+      if (options.onUpdate) options.onUpdate(value);
+      if (done(value)) return value;
+    } catch (err) {
+      if (!isOutage(err) || ++failures * options.intervalMs > OUTAGE_MS) throw err
+    }
     await new Promise(resolve => setTimeout(resolve, options.intervalMs));
   }
 }
