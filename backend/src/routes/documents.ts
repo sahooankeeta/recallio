@@ -8,6 +8,8 @@ import type { AppDeps } from "../app.js";
 import { requireUser } from "../auth.js";
 import { env } from "../env.js";
 import { runProcessing } from "../rag/processJob.js";
+import { type QuizQuestion, toPublic } from "../rag/quiz.js";
+import { runQuizJob } from "../rag/quizJob.js";
 import type { Document, PrismaClient } from "../generated/prisma/client.js";
 
 /** An error the app's error handler turns into `{detail}` with this status. */
@@ -47,6 +49,25 @@ export function toDocumentOut(doc: Document): DocumentOut {
   };
 }
 
+export type QuizOut = {
+  status: string;
+  topic: string | null;
+  /** How many questions were asked for; `questions` may still be growing towards it. */
+  expected: number;
+  error: string | null;
+  questions: ReturnType<typeof toPublic>[];
+};
+
+export function toQuizOut(doc: Document): QuizOut {
+  return {
+    status: doc.quizStatus,
+    topic: doc.quizTopic,
+    expected: doc.quizExpected ?? 0,
+    error: doc.quizError,
+    questions: (doc.quizQuestions as QuizQuestion[]).map(toPublic),
+  };
+}
+
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** The user's document, or a 404 HttpError (missing, someone else's, or not a UUID). */
@@ -55,6 +76,16 @@ export async function getOwnedDocument(prisma: PrismaClient, userId: string, id:
   if (!doc) throw new HttpError(404, "Document not found");
   return doc;
 }
+
+const QuizBody = z.object({
+  count: z.number().int().min(1).max(20).default(env.QUIZ_DEFAULT_COUNT),
+  topic: z
+    .string()
+    .trim()
+    .max(100)
+    .nullish()
+    .transform((t) => t || null),
+});
 
 const UploadUrlBody = z.object({
   name: z
@@ -157,6 +188,28 @@ export const documentsRoutes: FastifyPluginAsync<AppDeps> = async (app, deps) =>
     deps.runJob?.(job);
     // Answer with the claimed state; the job may already have moved the row on.
     return reply.code(202).send(toDocumentOut({ ...doc, status: "processing", error: null }));
+  });
+
+  app.post<{ Params: { id: string } }>("/documents/:id/quiz", async (req, reply) => {
+    const { count, topic } = parseOr422(QuizBody, req.body ?? {});
+    const doc = await getOwnedDocument(prisma, req.user.id, req.params.id);
+    if (doc.status !== "ready") throw new HttpError(409, "Document isn't ready yet");
+
+    const fresh = { quizStatus: "generating", quizTopic: topic, quizExpected: count, quizQuestions: [], quizError: null };
+    // Atomic claim, so two concurrent requests can't both start a job.
+    const claimed = await prisma.document.updateMany({
+      where: { id: doc.id, userId: req.user.id, status: "ready", quizStatus: { not: "generating" } },
+      data: fresh,
+    });
+    if (claimed.count === 0) throw new HttpError(409, "A quiz is already being generated");
+    // runQuizJob never throws, so the un-awaited promise can't cause an unhandled rejection.
+    const job = runQuizJob(doc.id, count, topic, deps);
+    deps.runJob?.(job);
+    return reply.code(202).send(toQuizOut({ ...doc, ...fresh }));
+  });
+
+  app.get<{ Params: { id: string } }>("/documents/:id/quiz", async (req) => {
+    return toQuizOut(await getOwnedDocument(prisma, req.user.id, req.params.id));
   });
 
   app.delete<{ Params: { id: string } }>("/documents/:id", async (req, reply) => {

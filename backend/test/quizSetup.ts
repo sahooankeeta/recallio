@@ -5,13 +5,10 @@ import { insertChunks } from "../src/rag/vectors.js";
 import { FakeAuth, FakeLLM, FakeStorage } from "./fakes.js";
 import { createTestUser } from "./helpers.js";
 
-export const q = (prompt: string, source = 1) => ({
+export const q = (prompt: string) => ({
   prompt,
   options: ["a", "b", "c", "d"],
   answer: 1,
-  explanation: "because",
-  quote: "quote",
-  source,
 });
 
 /** Creates a user and a document with `n` seeded chunks (one page each). */

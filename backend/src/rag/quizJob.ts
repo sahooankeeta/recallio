@@ -64,11 +64,11 @@ export async function runQuizJob(
       const sampled = sampleEvenly(section, env.QUIZ_MAX_CHARS_PER_CALL, rand);
       const prompt = buildQuizPrompt(sampled, n, kept.map((k) => k.prompt), topic);
       const raw = await llm.generateJson(prompt, QUIZ_SCHEMA);
-      const valid = parseQuestions(raw, sampled).filter((p) => validateQuestion(p.q, p.source));
+      const valid = parseQuestions(raw).filter(validateQuestion);
       if (valid.length === 0) return;
-      const embs = await llm.embed(valid.map((p) => dedupText(p.q)), "document");
+      const embs = await llm.embed(valid.map(dedupText), "document");
       for (let i = 0; i < valid.length && limit > 0; i++) {
-        const cand = (valid[i] as { q: QuizQuestion }).q;
+        const cand = valid[i] as QuizQuestion;
         const emb = embs[i] as number[];
         if (isDuplicate(cand, emb, kept, keptEmbs, env.QUIZ_DEDUP_THRESHOLD)) continue;
         kept.push(cand);

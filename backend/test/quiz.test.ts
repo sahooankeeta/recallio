@@ -45,28 +45,21 @@ describe("pure helpers", () => {
     for (const r of [0, 0.5, 0.99]) expect(sampleEvenly(chunks, 10, () => r).length).toBeGreaterThan(0);
   });
 
-  it("parseQuestions maps page and skips bad source", () => {
-    const chunks = [
-      { pageStart: 4, text: "first" },
-      { pageStart: 7, text: "second" },
-    ];
-    const out = parseQuestions({ questions: [q("A?", 2), q("B?", 9), { prompt: "bad" }, q("C?", 1)] }, chunks);
-    expect(out.map((o) => [o.q.prompt, o.q.page, o.source])).toEqual([
-      ["A?", 7, "second"],
-      ["C?", 4, "first"],
-    ]);
+  it("parseQuestions keeps well-formed questions and skips the rest", () => {
+    const threeOptions = { ...q("B?"), options: ["a", "b", "c"] };
+    const out = parseQuestions({ questions: [q("A?"), threeOptions, { prompt: "bad" }, null, q("C?")] });
+    expect(out).toEqual([q("A?"), q("C?")]);
+    expect(parseQuestions(null)).toEqual([]);
   });
 
   it("toPublic has exactly the public keys", () => {
-    const full: QuizQuestion = {
+    const full = {
       prompt: "p",
       options: ["a", "b", "c", "d"],
       answer: 2,
-      explanation: "e",
-      quote: "secret",
-      page: 3,
-    };
-    expect(Object.keys(toPublic(full)).sort()).toEqual(["answer", "explanation", "options", "page", "prompt"]);
+      internal: "secret",
+    } satisfies QuizQuestion & { internal: string };
+    expect(Object.keys(toPublic(full)).sort()).toEqual(["answer", "options", "prompt"]);
   });
 });
 
@@ -90,7 +83,7 @@ describe("runQuizJob", () => {
     const d = await state(id);
     expect(d.quizStatus).toBe("ready");
     expect(d.quizQuestions as unknown[]).toHaveLength(5);
-    expect((d.quizQuestions as QuizQuestion[])[0]?.quote).toBe("quote");
+    expect((d.quizQuestions as QuizQuestion[])[0]).toEqual(q("Q1"));
   });
 
   it("drops duplicate and tops up once", async () => {
