@@ -11,6 +11,16 @@ export const q = (prompt: string) => ({
   answer: 1,
 });
 
+/** One-hot vectors, different for every text ever embedded, so no two questions look alike. */
+export function distinctEmbeddings() {
+  let next = 0;
+  return (texts: string[]) =>
+    texts.map(() => {
+      const hot = next++;
+      return Array.from({ length: 768 }, (_, i) => (i === hot ? 1 : 0));
+    });
+}
+
 /** Creates a user and a document with `n` seeded chunks (one page each). */
 export async function seedDoc(n = 6): Promise<string> {
   const user = await createTestUser();

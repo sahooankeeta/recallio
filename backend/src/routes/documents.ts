@@ -9,8 +9,8 @@ import { requireUser } from "../auth.js";
 import { env } from "../env.js";
 import { runEmbedding } from "../rag/embedJob.js";
 import { runProcessing } from "../rag/processJob.js";
-import { type QuizQuestion, toPublic } from "../rag/quiz.js";
-import { runQuizJob } from "../rag/quizJob.js";
+import { loadingCount, planBatches, type QuizQuestion, toPublic } from "../rag/quiz.js";
+import { continueQuizJob, runQuizJob } from "../rag/quizJob.js";
 import type { Document, PrismaClient } from "../generated/prisma/client.js";
 
 /** An error the app's error handler turns into `{detail}` with this status. */
@@ -63,15 +63,24 @@ export type QuizOut = {
   expected: number;
   error: string | null;
   questions: ReturnType<typeof toPublic>[];
+  /** Position of the newest batch's first question; opening it is the cue for /quiz/next. */
+  batch_start: number;
+  /** How many questions are being generated right now. */
+  loading: number;
 };
 
 export function toQuizOut(doc: Document): QuizOut {
+  const expected = doc.quizExpected ?? 0;
+  const questions = (doc.quizQuestions as QuizQuestion[]).map(toPublic);
+  const sizes = planBatches(expected, env.QUIZ_FIRST_BATCH, env.QUIZ_BATCH_SIZE);
   return {
     status: doc.quizStatus,
     topic: doc.quizTopic,
-    expected: doc.quizExpected ?? 0,
+    expected,
     error: doc.quizError,
-    questions: (doc.quizQuestions as QuizQuestion[]).map(toPublic),
+    questions,
+    batch_start: doc.quizBatchStart,
+    loading: loadingCount(doc.quizStatus, sizes, doc.quizBatchesDone, expected, questions.length),
   };
 }
 
@@ -93,6 +102,9 @@ const QuizBody = z.object({
     .nullish()
     .transform((t) => t || null),
 });
+
+/** `have`: how many questions the browser has, so a late or repeated request does nothing. */
+const NextBody = z.object({ have: z.number().int().min(0) });
 
 const UploadUrlBody = z.object({
   name: z
@@ -220,7 +232,15 @@ export const documentsRoutes: FastifyPluginAsync<AppDeps> = async (app, deps) =>
       throw new HttpError(409, "Still indexing this document. Try again shortly.");
     }
 
-    const fresh = { quizStatus: "generating", quizTopic: topic, quizExpected: count, quizQuestions: [], quizError: null };
+    const fresh = {
+      quizStatus: "generating",
+      quizTopic: topic,
+      quizExpected: count,
+      quizQuestions: [],
+      quizError: null,
+      quizBatchesDone: 0,
+      quizBatchStart: 0,
+    };
     // Atomic claim, so two concurrent requests can't both start a job.
     const claimed = await prisma.document.updateMany({
       where: { id: doc.id, userId: req.user.id, status: "ready", quizStatus: { not: "generating" } },
@@ -231,6 +251,22 @@ export const documentsRoutes: FastifyPluginAsync<AppDeps> = async (app, deps) =>
     const job = runQuizJob(doc.id, count, topic, deps);
     deps.runJob?.(job);
     return reply.code(202).send(toQuizOut({ ...doc, ...fresh }));
+  });
+
+  app.post<{ Params: { id: string } }>("/documents/:id/quiz/next", async (req, reply) => {
+    const { have } = parseOr422(NextBody, req.body ?? {});
+    const doc = await getOwnedDocument(prisma, req.user.id, req.params.id);
+    if (have !== (doc.quizQuestions as unknown[]).length) return toQuizOut(doc);
+    // Atomic claim of this exact pause, so two requests can't both start a batch.
+    const claimed = await prisma.document.updateMany({
+      where: { id: doc.id, userId: req.user.id, quizStatus: "paused", quizBatchesDone: doc.quizBatchesDone },
+      data: { quizStatus: "generating" },
+    });
+    if (claimed.count === 0) return toQuizOut(await getOwnedDocument(prisma, req.user.id, doc.id));
+    // continueQuizJob never throws, so the un-awaited promise can't cause an unhandled rejection.
+    const job = continueQuizJob(doc.id, deps);
+    deps.runJob?.(job);
+    return reply.code(202).send(toQuizOut({ ...doc, quizStatus: "generating" }));
   });
 
   app.get<{ Params: { id: string } }>("/documents/:id/quiz", async (req) => {

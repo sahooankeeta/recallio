@@ -25,6 +25,19 @@ export function planBatches(count: number, first: number, size: number): number[
   return out;
 }
 
+/** How many questions are being generated right now: the running batch, or the final top-up. */
+export function loadingCount(
+  status: string,
+  sizes: number[],
+  batchesDone: number,
+  expected: number,
+  loaded: number,
+): number {
+  if (status !== "generating") return 0;
+  const missing = Math.max(0, expected - loaded);
+  return Math.min(sizes[batchesDone] ?? missing, missing);
+}
+
 /** Consecutive slices proportional to `sizes`; never empty (chunks are reused if too few). */
 export function splitSections<T>(chunks: T[], sizes: number[]): T[][] {
   if (chunks.length === 0) return sizes.map(() => []);
