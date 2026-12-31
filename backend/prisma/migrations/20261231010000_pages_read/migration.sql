@@ -1,0 +1,1 @@
+ALTER TABLE "documents" ADD COLUMN "pages_read" INTEGER NOT NULL DEFAULT 0;

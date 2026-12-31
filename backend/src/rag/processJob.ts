@@ -23,7 +23,17 @@ export async function runProcessing(documentId: string, deps: AppDeps): Promise<
   const { prisma, storage } = deps;
   try {
     const doc = await prisma.document.findUniqueOrThrow({ where: { id: documentId } });
-    const pages = await extractPages(await storage.download(doc.storagePath));
+    // Progress is only for show: skip pages while an update is in flight, and ignore failures.
+    let saving: Promise<unknown> | null = null;
+    const pages = await extractPages(await storage.download(doc.storagePath), (pagesRead, total) => {
+      saving ??= prisma.document
+        .update({ where: { id: documentId }, data: { pages: total, pagesRead } })
+        .catch(() => {})
+        .finally(() => {
+          saving = null;
+        });
+    });
+    await saving; // so it can't land after the final update below
     const drafts = chunkPages(pages);
     if (drafts.length === 0) throw new BlankPdfError();
 
@@ -36,6 +46,7 @@ export async function runProcessing(documentId: string, deps: AppDeps): Promise<
           data: {
             status: "ready",
             pages: pages.length,
+            pagesRead: pages.length,
             error: null,
             embedStatus: "running",
             chunksTotal: drafts.length,

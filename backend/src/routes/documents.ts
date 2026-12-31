@@ -29,6 +29,7 @@ export type DocumentOut = {
   name: string;
   size_bytes: number;
   pages: number | null;
+  pages_read: number;
   status: string;
   error: string | null;
   created_at: string;
@@ -45,6 +46,7 @@ export function toDocumentOut(doc: Document): DocumentOut {
     name: doc.name,
     size_bytes: doc.sizeBytes,
     pages: doc.pages,
+    pages_read: doc.pagesRead,
     status: doc.status,
     error: doc.error,
     created_at: doc.createdAt.toISOString(),
@@ -196,17 +198,18 @@ export const documentsRoutes: FastifyPluginAsync<AppDeps> = async (app, deps) =>
 
   app.post<{ Params: { id: string } }>("/documents/:id/process", async (req, reply) => {
     const doc = await getOwnedDocument(prisma, req.user.id, req.params.id);
+    const fresh = { status: "processing", error: null, pages: null, pagesRead: 0 };
     // Atomic claim, so two concurrent requests can't both start a job.
     const claimed = await prisma.document.updateMany({
       where: { id: doc.id, userId: req.user.id, status: { in: ["pending_upload", "failed"] } },
-      data: { status: "processing", error: null },
+      data: fresh,
     });
     if (claimed.count === 0) throw new HttpError(409, "This document is already processing or ready");
     // runProcessing never throws, so the un-awaited promise can't cause an unhandled rejection.
     const job = runProcessing(doc.id, deps);
     deps.runJob?.(job);
     // Answer with the claimed state; the job may already have moved the row on.
-    return reply.code(202).send(toDocumentOut({ ...doc, status: "processing", error: null }));
+    return reply.code(202).send(toDocumentOut({ ...doc, ...fresh }));
   });
 
   app.post<{ Params: { id: string } }>("/documents/:id/embed", async (req, reply) => {

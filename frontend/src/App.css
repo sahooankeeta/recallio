@@ -642,7 +642,8 @@
   background: var(--orange);
 }
 
-.progress__bar.is-uploading {
+.progress__bar.is-uploading,
+.progress__bar.is-processing {
   transition: width 0.3s ease-out;
 }
 

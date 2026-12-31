@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { sizeLabel } from '../data'
 import { canRetryProcessing, getFileUrl, type DocumentOut } from '../documents'
+import { readingLabel } from '../embedProgress'
 import { ArrowIcon, CloseIcon, QuizIcon } from './Icons'
 import { QuizIllustration } from './Illustrations'
 
@@ -159,7 +160,7 @@ export default function PreviewPanel({
               disabled={!ready || starting}
             >
               <QuizIcon width={20} height={20} />
-              {!ready ? 'Reading your PDF…' : starting ? 'Starting…' : 'Start quiz'}
+              {!ready ? readingLabel(doc) : starting ? 'Starting…' : 'Start quiz'}
               {ready && <ArrowIcon width={20} height={20} />}
             </button>
           </aside>

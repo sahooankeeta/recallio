@@ -10,6 +10,7 @@ import {
 import { uploadPdf, type UploadHandle } from '../upload'
 import { getDocument, pollUntil, requestUploadTarget, startProcessing, type DocumentOut } from '../documents'
 import { formatSize } from '../data'
+import { readingLabel, readingPercent } from '../embedProgress'
 import EmbedRing from './EmbedRing'
 import { ApiError } from '../api'
 
@@ -117,7 +118,7 @@ export default function UploadPanel({
       const doc = await pollUntil(
         () => getDocument(target.document_id),
         (d) => d.status === 'ready' || d.status === 'failed',
-        { intervalMs: 2000, signal },
+        { intervalMs: 1000, signal },
       )
       await onChanged()
       if (signal.aborted) return
@@ -226,7 +227,7 @@ export default function UploadPanel({
                     : status === 'uploading'
                       ? `${progress}% of ${formatSize(file.size)}`
                       : status === 'processing'
-                        ? 'Reading your PDF…'
+                        ? readingLabel(uploadedDoc)
                         : formatSize(file.size)}
                 </p>
                 {status !== 'idle' && (
@@ -236,7 +237,9 @@ export default function UploadPanel({
                       style={
                         status === 'uploading'
                           ? { width: `${Math.max(4, progress)}%` }
-                          : undefined
+                          : status === 'processing'
+                            ? { width: `${Math.max(4, uploadedDoc ? readingPercent(uploadedDoc) : 0)}%` }
+                            : undefined
                       }
                     />
                   </span>
@@ -282,7 +285,7 @@ export default function UploadPanel({
             {status === 'uploading'
               ? 'Uploading…'
               : status === 'processing'
-                  ? 'Reading your PDF…'
+                  ? readingLabel(uploadedDoc)
                   : progress > 0
                     ? 'Resume upload'
                     : 'Submit PDF'}

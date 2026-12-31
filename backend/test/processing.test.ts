@@ -3,7 +3,7 @@ import type { FastifyInstance } from "fastify";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { prisma } from "../src/db.js";
 import { LLMError } from "../src/llm.js";
-import { extractPages } from "../src/rag/extract.js";
+import { cleanText, extractPages } from "../src/rag/extract.js";
 import { toVectorLiteral } from "../src/rag/vectors.js";
 import { beforeEmbed, FakeLLM, type FakeStorage } from "./fakes.js";
 import { createTestUser, testApp, type TestUser } from "./helpers.js";
@@ -46,6 +46,17 @@ describe("pure helpers", () => {
     expect(pages[1]).toContain("Second page here");
   });
 
+  it("extractPages reports each page as it is read", async () => {
+    const seen: number[][] = [];
+    await extractPages(makePdf(["One", "Two", "Three"]), (read, total) => seen.push([read, total]));
+    expect(seen).toEqual([[1, 3], [2, 3], [3, 3]]);
+  });
+
+  it("cleanText removes what Postgres can't store and keeps the rest", () => {
+    expect(cleanText("a\u0000b\n\tc 😀 é")).toBe("ab\n\tc 😀 é");
+    expect(cleanText("half \ud83d emoji")).toBe("half \ufffd emoji");
+  });
+
   it("toVectorLiteral formats numbers", () => {
     expect(toVectorLiteral([0.1, -2, 3.5])).toBe("[0.1,-2,3.5]");
   });
@@ -68,7 +79,7 @@ describe("processing", () => {
 
     const doc = await prisma.document.findUniqueOrThrow({ where: { id } });
     expect(doc.status).toBe("ready");
-    expect(doc.pages).toBe(2);
+    expect(doc).toMatchObject({ pages: 2, pagesRead: 2 });
     const count = await prisma.chunk.count({ where: { documentId: id } });
     expect(count).toBeGreaterThan(0);
     const rows = await prisma.$queryRaw<{ n: bigint }[]>`
@@ -113,8 +124,8 @@ describe("processing", () => {
     await prisma.chunk.createMany({
       data: [0, 1, 2].map((index) => ({ documentId: id, index, pageStart: 1, pageEnd: 1, text: "old" })),
     });
-    await prisma.document.update({ where: { id }, data: { status: "failed", chunksTotal: 3, chunksEmbedded: 2 } });
-    await post(s.app, s.user, id);
+    await prisma.document.update({ where: { id }, data: { status: "failed", chunksTotal: 3, chunksEmbedded: 2, pages: 9, pagesRead: 4 } });
+    expect((await post(s.app, s.user, id)).json()).toMatchObject({ status: "processing", pages: null, pages_read: 0 });
     await settle();
     const doc = await prisma.document.findUniqueOrThrow({ where: { id }, include: { chunks: true } });
     expect(doc.chunks.map((c) => c.text)).not.toContain("old");

@@ -3,6 +3,8 @@ import { deleteDocument, listDocuments, retryEmbedding, startProcessing, type Do
 import { needsPolling } from './embedProgress'
 
 const POLL_MS = 2000
+// Reading a PDF takes seconds, so its percentage needs quicker updates.
+const READING_POLL_MS = 1000
 const NO_DOCS: DocumentOut[] = []
 
 const messageOf = (err: unknown) => (err instanceof Error ? err.message : 'Something went wrong')
@@ -36,20 +38,21 @@ export function useDocuments(userId: string | undefined) {
   }, [refresh])
 
   const polling = needsPolling(docs)
+  const pollMs = docs.some((d) => d.status === 'processing') ? READING_POLL_MS : POLL_MS
   useEffect(() => {
     if (!polling) return
     let timer: number
     let stopped = false
     const tick = async () => {
       await refresh()
-      if (!stopped) timer = window.setTimeout(tick, POLL_MS)
+      if (!stopped) timer = window.setTimeout(tick, pollMs)
     }
-    timer = window.setTimeout(tick, POLL_MS)
+    timer = window.setTimeout(tick, pollMs)
     return () => {
       stopped = true
       window.clearTimeout(timer)
     }
-  }, [polling, refresh])
+  }, [polling, pollMs, refresh])
 
   const remove = useCallback(async (id: string) => {
     try {

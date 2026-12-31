@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { sizeLabel, type View } from '../data'
 import type { DocumentOut } from '../documents'
+import { readingLabel } from '../embedProgress'
 import EmbedRing from './EmbedRing'
 import { TrashIcon, UploadIcon } from './Icons'
 import { StreakSpot } from './Illustrations'
@@ -161,7 +162,7 @@ export default function Sidebar({
                       </span>
                       <span className="doc-tile__sub">
                         {doc.status === 'processing'
-                          ? 'Reading…'
+                          ? readingLabel(doc).replace(' your PDF', '')
                           : doc.status === 'failed'
                             ? 'Couldn’t read this PDF'
                             : sizeLabel(doc)}

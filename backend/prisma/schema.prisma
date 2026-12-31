@@ -23,6 +23,8 @@ model Document {
   fingerprint     String
   storagePath     String   @map("storage_path")
   sizeBytes       Int      @map("size_bytes")
+  /// Pages read so far while status is "processing"; `pages` is the total.
+  pagesRead       Int      @default(0) @map("pages_read")
   pages           Int?
   status          String   @default("pending_upload")
   error           String?

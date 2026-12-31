@@ -16,6 +16,8 @@ export type DocumentOut = {
   name: string
   size_bytes: number
   pages: number | null
+  /** Pages read so far while processing; `pages` is the total. */
+  pages_read: number
   status: DocStatus
   error: string | null
   created_at: string
