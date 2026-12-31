@@ -33,6 +33,9 @@ export type DocumentOut = {
   created_at: string;
   quiz_status: string;
   question_count: number;
+  embed_status: string;
+  chunks_total: number;
+  chunks_embedded: number;
 };
 
 export function toDocumentOut(doc: Document): DocumentOut {
@@ -46,6 +49,9 @@ export function toDocumentOut(doc: Document): DocumentOut {
     created_at: doc.createdAt.toISOString(),
     quiz_status: doc.quizStatus,
     question_count: Array.isArray(doc.quizQuestions) ? doc.quizQuestions.length : 0,
+    embed_status: doc.embedStatus,
+    chunks_total: doc.chunksTotal,
+    chunks_embedded: doc.chunksEmbedded,
   };
 }
 

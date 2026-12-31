@@ -51,6 +51,9 @@ describe("documents routes", () => {
       created_at: doc.createdAt.toISOString(),
       quiz_status: "none",
       question_count: 0,
+      embed_status: "none",
+      chunks_total: 0,
+      chunks_embedded: 0,
     });
   });
 
