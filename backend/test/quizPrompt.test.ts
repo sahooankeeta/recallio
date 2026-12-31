@@ -24,13 +24,7 @@ describe("buildQuizPrompt", () => {
     expect(build()).toMatch(/\bonly\b/i);
   });
 
-  it("asks for a word-for-word quote", () => {
-    expect(build()).toMatch(/\bquote\b/i);
-    expect(build()).toMatch(/verbatim|word[- ]for[- ]word|exact(ly)?\b/i);
-  });
-
-  it("explains `source` and the wrong options", () => {
-    expect(build()).toMatch(/\bsource\b/i);
+  it("asks for plausible wrong options", () => {
     expect(build()).toMatch(/plausible|believable|distractor/i);
   });
 

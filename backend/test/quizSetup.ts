@@ -1,18 +1,25 @@
 import { randomUUID } from "node:crypto";
 import type { AppDeps } from "../src/app.js";
 import { prisma } from "../src/db.js";
-import { insertChunks } from "../src/rag/vectors.js";
+import { findUnembedded, insertChunks, saveEmbeddings } from "../src/rag/vectors.js";
 import { FakeAuth, FakeLLM, FakeStorage } from "./fakes.js";
 import { createTestUser } from "./helpers.js";
 
-export const q = (prompt: string, source = 1) => ({
+export const q = (prompt: string) => ({
   prompt,
   options: ["a", "b", "c", "d"],
   answer: 1,
-  explanation: "because",
-  quote: "quote",
-  source,
 });
+
+/** One-hot vectors, different for every text ever embedded, so no two questions look alike. */
+export function distinctEmbeddings() {
+  let next = 0;
+  return (texts: string[]) =>
+    texts.map(() => {
+      const hot = next++;
+      return Array.from({ length: 768 }, (_, i) => (i === hot ? 1 : 0));
+    });
+}
 
 /** Creates a user and a document with `n` seeded chunks (one page each). */
 export async function seedDoc(n = 6): Promise<string> {
@@ -27,6 +34,9 @@ export async function seedDoc(n = 6): Promise<string> {
       storagePath: `${user.id}/${id}.pdf`,
       sizeBytes: 1,
       status: "ready",
+      embedStatus: "ready",
+      chunksTotal: n,
+      chunksEmbedded: n,
     },
   });
   const drafts = Array.from({ length: n }, (_, i) => ({
@@ -36,7 +46,9 @@ export async function seedDoc(n = 6): Promise<string> {
     text: `Chunk number ${i} talks about topic ${i}.`,
   }));
   const zero = Array.from({ length: 768 }, () => 0.01);
-  await insertChunks(prisma, id, drafts, drafts.map(() => zero));
+  await insertChunks(prisma, id, drafts);
+  const saved = await findUnembedded(prisma, id);
+  await saveEmbeddings(prisma, saved.map((c) => ({ id: c.id, embedding: zero })));
   return id;
 }
 

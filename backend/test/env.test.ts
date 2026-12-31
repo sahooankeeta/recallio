@@ -16,7 +16,7 @@ describe("parseEnv", () => {
   it("applies defaults for optional variables", () => {
     const env = parseEnv({ ...required });
     expect(env.PORT).toBe(8000);
-    expect(env.QUIZ_DEFAULT_COUNT).toBe(5);
+    expect(env.QUIZ_DEFAULT_COUNT).toBe(10);
     expect(env.QUIZ_FIRST_BATCH).toBe(3);
     expect(env.QUIZ_BATCH_SIZE).toBe(5);
     expect(env.QUIZ_DEDUP_THRESHOLD).toBe(0.9);

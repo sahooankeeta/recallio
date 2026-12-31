@@ -3,27 +3,42 @@
 import { Prisma, type PrismaClient } from "../generated/prisma/client.js";
 import type { ChunkDraft } from "./chunking.js";
 
-const BATCH = 200;
+type Db = PrismaClient | Prisma.TransactionClient;
+
+export type ChunkEmbedding = { id: number; embedding: number[] };
 
 /** pgvector text form: "[0.1,0.2,...]". */
 export function toVectorLiteral(v: number[]): string {
   return `[${v.join(",")}]`;
 }
 
-export async function insertChunks(
-  prisma: PrismaClient,
-  documentId: string,
-  drafts: ChunkDraft[],
-  embeddings: number[][],
-): Promise<void> {
-  if (drafts.length !== embeddings.length) throw new Error("insertChunks: drafts/embeddings length mismatch");
-  for (let i = 0; i < drafts.length; i += BATCH) {
-    const rows = drafts.slice(i, i + BATCH).map(
-      (d, j) =>
-        Prisma.sql`(${documentId}::uuid, ${d.index}, ${d.pageStart}, ${d.pageEnd}, ${d.text}, ${toVectorLiteral(embeddings[i + j] as number[])}::vector)`,
-    );
-    await prisma.$executeRaw`
-      INSERT INTO chunks (document_id, index, page_start, page_end, text, embedding)
-      VALUES ${Prisma.join(rows)}`;
-  }
+/** Saves the chunks' text. Their embeddings stay NULL until `saveEmbeddings`. */
+export async function insertChunks(db: Db, documentId: string, drafts: ChunkDraft[]): Promise<void> {
+  await db.chunk.createMany({
+    data: drafts.map((d) => ({
+      documentId,
+      index: d.index,
+      pageStart: d.pageStart,
+      pageEnd: d.pageEnd,
+      text: d.text,
+    })),
+  });
+}
+
+/** The document's chunks that have no embedding yet, in reading order. */
+export async function findUnembedded(db: Db, documentId: string): Promise<{ id: number; text: string }[]> {
+  return db.$queryRaw<{ id: number; text: string }[]>`
+    SELECT id, text FROM chunks
+    WHERE document_id = ${documentId}::uuid AND embedding IS NULL
+    ORDER BY index`;
+}
+
+/**
+ * Fills in the embeddings of chunks that are already saved, the whole batch in one statement:
+ * VALUES acts as a temporary table, and each chunk takes the vector whose id matches its own.
+ */
+export async function saveEmbeddings(db: Db, rows: ChunkEmbedding[]): Promise<void> {
+  if (rows.length === 0) return;
+  const values = rows.map(({ id, embedding }) => Prisma.sql`(${id}::int, ${toVectorLiteral(embedding)}::vector)`);
+  await db.$executeRaw`UPDATE chunks SET embedding = v.embedding FROM (VALUES ${Prisma.join(values)}) AS v(id, embedding) WHERE chunks.id = v.id`;
 }

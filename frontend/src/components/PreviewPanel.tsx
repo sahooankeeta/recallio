@@ -1,18 +1,68 @@
-import type { UploadedDoc } from '../data'
+import { useEffect, useState } from 'react'
+import { sizeLabel } from '../data'
+import { canRetryProcessing, getFileUrl, type DocumentOut } from '../documents'
+import { readingLabel } from '../embedProgress'
 import { ArrowIcon, CloseIcon, QuizIcon } from './Icons'
 import { QuizIllustration } from './Illustrations'
 
 type PreviewPanelProps = {
-  doc: UploadedDoc
+  doc: DocumentOut
   onBack: () => void
-  onStartQuiz: () => void
+  /** Opens the quiz, generating one first if needed. Rejects if that can't start. */
+  onStartQuiz: () => Promise<void>
+  /** Processes a failed PDF again. Rejects if that can't start. */
+  onRetry: () => Promise<void>
 }
 
 export default function PreviewPanel({
   doc,
   onBack,
   onStartQuiz,
+  onRetry,
 }: PreviewPanelProps) {
+  const [url, setUrl] = useState<string | null>(null)
+  const [fileError, setFileError] = useState<string | null>(null)
+  const [starting, setStarting] = useState(false)
+  const [quizError, setQuizError] = useState<string | null>(null)
+  const [retrying, setRetrying] = useState(false)
+  const [retryError, setRetryError] = useState<string | null>(null)
+  const failed = doc.status === 'failed'
+  const ready = doc.status === 'ready'
+
+  useEffect(() => {
+    if (failed) return
+    let stale = false
+    getFileUrl(doc.id).then(
+      (u) => !stale && setUrl(u),
+      () => !stale && setFileError('Couldn’t load the preview. Close it and try again.'),
+    )
+    return () => {
+      stale = true
+    }
+  }, [doc.id, failed])
+
+  async function start() {
+    setStarting(true)
+    setQuizError(null)
+    try {
+      await onStartQuiz()
+    } catch (err) {
+      setQuizError(err instanceof Error ? err.message : 'Couldn’t start the quiz.')
+      setStarting(false)
+    }
+  }
+
+  async function retry() {
+    setRetrying(true)
+    setRetryError(null)
+    try {
+      await onRetry()
+    } catch (err) {
+      setRetryError(err instanceof Error ? err.message : 'Couldn’t try again.')
+    }
+    setRetrying(false)
+  }
+
   return (
     <div className="page">
       <header className="topbar topbar--row">
@@ -28,55 +78,94 @@ export default function PreviewPanel({
         </button>
       </header>
 
-      <section className="preview">
-        <div className="viewer">
-          <div className="viewer__bar">
-            <span className="viewer__chip">PDF</span>
-            <span className="viewer__meta">
-              {doc.pages} pages · {doc.sizeLabel}
-            </span>
-            <a
-              className="viewer__open"
-              href={doc.url}
-              target="_blank"
-              rel="noreferrer"
-            >
-              Open in new tab
-            </a>
-          </div>
-          <iframe
-            className="viewer__frame"
-            src={`${doc.url}#navpanes=0&view=FitH`}
-            title={`Preview of ${doc.name}`}
-          />
-        </div>
-
-        <aside className="quiz-card">
-          <QuizIllustration />
-          <h2>Ready to test yourself?</h2>
-          <p>
-            We turned this PDF into a quick quiz. Answer from memory — that’s
-            what makes it stick.
+      {failed ? (
+        <div className="quiz-wait">
+          <p className="form__error" role="alert">
+            {retryError ?? doc.error ?? 'Couldn’t read this PDF.'}
           </p>
-
-          <dl className="quiz-stats quiz-stats--two">
-            <div className="quiz-stat quiz-stat--orange">
-              <dt>Questions</dt>
-              <dd>{doc.questions}</dd>
+          {canRetryProcessing(doc) && (
+            <button
+              type="button"
+              className="submit"
+              onClick={retry}
+              disabled={retrying}
+            >
+              {retrying ? 'Trying again…' : 'Try again'}
+            </button>
+          )}
+        </div>
+      ) : (
+        <section className="preview">
+          <div className="viewer">
+            <div className="viewer__bar">
+              <span className="viewer__chip">PDF</span>
+              <span className="viewer__meta">{sizeLabel(doc)}</span>
+              {url && (
+                <a
+                  className="viewer__open"
+                  href={url}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  Open in new tab
+                </a>
+              )}
             </div>
-            <div className="quiz-stat quiz-stat--teal">
-              <dt>Pages</dt>
-              <dd>{doc.pages}</dd>
-            </div>
-          </dl>
+            {fileError && (
+              <p className="form__error" role="alert">
+                {fileError}
+              </p>
+            )}
+            {url && (
+              <iframe
+                className="viewer__frame"
+                src={`${url}#navpanes=0&view=FitH`}
+                title={`Preview of ${doc.name}`}
+              />
+            )}
+          </div>
 
-          <button type="button" className="submit" onClick={onStartQuiz}>
-            <QuizIcon width={20} height={20} />
-            Start quiz
-            <ArrowIcon width={20} height={20} />
-          </button>
-        </aside>
-      </section>
+          <aside className="quiz-card">
+            <QuizIllustration />
+            <h2>Ready to test yourself?</h2>
+            <p>
+              Turn this PDF into a quick quiz. Answer from memory — that’s what
+              makes it stick.
+            </p>
+
+            <dl className="quiz-stats quiz-stats--two">
+              {doc.question_count > 0 && (
+                <div className="quiz-stat quiz-stat--orange">
+                  <dt>Questions</dt>
+                  <dd>{doc.question_count}</dd>
+                </div>
+              )}
+              {doc.pages !== null && (
+                <div className="quiz-stat quiz-stat--teal">
+                  <dt>Pages</dt>
+                  <dd>{doc.pages}</dd>
+                </div>
+              )}
+            </dl>
+
+            {quizError && (
+              <p className="form__error" role="alert">
+                {quizError}
+              </p>
+            )}
+            <button
+              type="button"
+              className="submit"
+              onClick={start}
+              disabled={!ready || starting}
+            >
+              <QuizIcon width={20} height={20} />
+              {!ready ? readingLabel(doc) : starting ? 'Starting…' : 'Start quiz'}
+              {ready && <ArrowIcon width={20} height={20} />}
+            </button>
+          </aside>
+        </section>
+      )}
     </div>
   )
 }

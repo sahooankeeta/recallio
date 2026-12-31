@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { beforeEach, describe, expect, it } from "vitest";
 import { prisma } from "../src/db.js";
 import { searchChunks } from "../src/rag/retrieval.js";
-import { insertChunks } from "../src/rag/vectors.js";
+import { findUnembedded, insertChunks, saveEmbeddings } from "../src/rag/vectors.js";
 import { createTestUser } from "./helpers.js";
 
 // Hand-made 768-dim vectors, so you can predict every distance on paper.
@@ -19,7 +19,9 @@ async function seed(chunks: Array<{ text: string; vec: number[] }>): Promise<str
     data: { id, userId: user.id, name: "r.pdf", fingerprint: id, storagePath: `${user.id}/${id}.pdf`, sizeBytes: 1, status: "ready" },
   });
   const drafts = chunks.map((c, i) => ({ index: i, pageStart: i + 1, pageEnd: i + 1, text: c.text }));
-  await insertChunks(prisma, id, drafts, chunks.map((c) => c.vec));
+  await insertChunks(prisma, id, drafts);
+  const saved = await findUnembedded(prisma, id); // same order as drafts
+  await saveEmbeddings(prisma, saved.map((s, i) => ({ id: s.id, embedding: chunks[i]!.vec })));
   return id;
 }
 

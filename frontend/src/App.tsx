@@ -5,8 +5,9 @@ import PreviewPanel from './components/PreviewPanel'
 import QuizPanel from './components/QuizPanel'
 import AuthPage from './components/AuthPage'
 import { currentUser, logout, onAuthChange, type User } from './auth'
-import { RECENT_DOCS, type UploadedDoc, type View } from './data'
-import { QUIZZES } from './quizzes'
+import type { View } from './data'
+import { useDocuments } from './useDocuments'
+import { ensureQuiz } from './documents'
 import './App.css'
 
 function App() {
@@ -19,35 +20,61 @@ function App() {
     return onAuthChange(setUser)
   }, [])
   const [view, setView] = useState<View>({ kind: 'upload' })
-  const [docs, setDocs] = useState<UploadedDoc[]>(RECENT_DOCS)
-  // Bumped on "Retake" so the quiz remounts with fresh state.
-  const [attempt, setAttempt] = useState(0)
+  const { docs, error, refresh, remove, removeAll, retryEmbed, retryProcessing } =
+    useDocuments(user?.id)
+  // The upload card's document. Deleting it bumps the key, which gives a fresh, empty card.
+  const [uploadedId, setUploadedId] = useState<string | null>(null)
+  const [uploadKey, setUploadKey] = useState(0)
 
   const activeDoc =
     view.kind === 'upload' ? undefined : docs.find((d) => d.id === view.docId)
-  const questions = activeDoc ? QUIZZES[activeDoc.id] : undefined
+
+  function resetUpload() {
+    setUploadedId(null)
+    setUploadKey((k) => k + 1)
+  }
 
   function deleteDoc(id: string) {
-    setDocs((prev) => prev.filter((d) => d.id !== id))
+    if (id === uploadedId) resetUpload()
+    void remove(id)
     // Leave the preview/quiz if the open document was the one removed.
     if (view.kind !== 'upload' && view.docId === id) setView({ kind: 'upload' })
   }
 
   function clearAll() {
-    setDocs([])
+    if (uploadedId) resetUpload()
+    void removeAll()
     setView({ kind: 'upload' })
   }
 
-  function render() {
-    if (!activeDoc) return <UploadPanel />
+  /** Opens the document's quiz, generating one first if it has none. Only ever runs on a click. */
+  async function openQuiz(docId: string) {
+    await ensureQuiz(docId)
+    await refresh()
+    setView({ kind: 'quiz', docId })
+  }
 
-    if (view.kind === 'quiz' && questions) {
+  function render() {
+    if (!activeDoc)
+      return (
+        <UploadPanel
+          key={uploadKey}
+          docs={docs}
+          documentId={uploadedId}
+          onDocumentId={setUploadedId}
+          onChanged={refresh}
+          onStartQuiz={openQuiz}
+          onRetryEmbed={retryEmbed}
+        />
+      )
+
+    if (view.kind === 'quiz') {
       return (
         <QuizPanel
-          key={`${activeDoc.id}-${attempt}`}
+          key={activeDoc.id}
           doc={activeDoc}
-          questions={questions}
-          onRetake={() => setAttempt((a) => a + 1)}
+          onRetryEmbed={retryEmbed}
+          onChanged={refresh}
           onExit={() => setView({ kind: 'preview', docId: activeDoc.id })}
         />
       )
@@ -58,7 +85,8 @@ function App() {
         key={activeDoc.id}
         doc={activeDoc}
         onBack={() => setView({ kind: 'upload' })}
-        onStartQuiz={() => setView({ kind: 'quiz', docId: activeDoc.id })}
+        onStartQuiz={() => openQuiz(activeDoc.id)}
+        onRetry={() => retryProcessing(activeDoc.id)}
       />
     )
   }
@@ -74,6 +102,7 @@ function App() {
         onNavigate={setView}
         onDelete={deleteDoc}
         onClearAll={clearAll}
+        onRetryEmbed={retryEmbed}
         userEmail={user.email}
         onLogout={async () => {
           await logout()
@@ -81,7 +110,14 @@ function App() {
           setView({ kind: 'upload' })
         }}
       />
-      <main className="main">{render()}</main>
+      <main className="main">
+        {error && (
+          <p className="form__error" role="alert">
+            {error}
+          </p>
+        )}
+        {render()}
+      </main>
     </div>
   )
 }

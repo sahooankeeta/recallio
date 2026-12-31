@@ -46,11 +46,15 @@ describe("documents routes", () => {
       name: "notes.pdf",
       size_bytes: 1234,
       pages: null,
+      pages_read: 0,
       status: "pending_upload",
       error: null,
       created_at: doc.createdAt.toISOString(),
       quiz_status: "none",
       question_count: 0,
+      embed_status: "none",
+      chunks_total: 0,
+      chunks_embedded: 0,
     });
   });
 

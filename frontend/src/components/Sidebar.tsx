@@ -1,14 +1,18 @@
 import { useState } from 'react'
-import type { UploadedDoc, View } from '../data'
+import { sizeLabel, type View } from '../data'
+import type { DocumentOut } from '../documents'
+import { readingLabel } from '../embedProgress'
+import EmbedRing from './EmbedRing'
 import { TrashIcon, UploadIcon } from './Icons'
 import { StreakSpot } from './Illustrations'
 
 type SidebarProps = {
   view: View
-  docs: UploadedDoc[]
+  docs: DocumentOut[]
   onNavigate: (view: View) => void
   onDelete: (id: string) => void
   onClearAll: () => void
+  onRetryEmbed: (id: string) => void
   userEmail: string
   onLogout: () => void
 }
@@ -19,11 +23,13 @@ export default function Sidebar({
   onNavigate,
   onDelete,
   onClearAll,
+  onRetryEmbed,
   userEmail,
   onLogout,
 }: SidebarProps) {
   const uploadActive = view.kind === 'upload'
   const [confirmingClear, setConfirmingClear] = useState(false)
+  const [deletingId, setDeletingId] = useState<string | null>(null)
 
   return (
     <aside className="sidebar">
@@ -101,6 +107,39 @@ export default function Sidebar({
           <ul className="doc-list">
             {docs.map((doc) => {
               const active = view.kind !== 'upload' && view.docId === doc.id
+              if (doc.id === deletingId) {
+                return (
+                  <li key={doc.id}>
+                    <div
+                      className="confirm"
+                      role="alertdialog"
+                      aria-label={`Delete ${doc.name}`}
+                    >
+                      <p>Delete “{doc.name}” and its quiz?</p>
+                      <div className="confirm__actions">
+                        <button
+                          type="button"
+                          className="confirm__yes"
+                          onClick={() => {
+                            onDelete(doc.id)
+                            setDeletingId(null)
+                          }}
+                        >
+                          Delete
+                        </button>
+                        <button
+                          type="button"
+                          className="confirm__no"
+                          onClick={() => setDeletingId(null)}
+                          autoFocus
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    </div>
+                  </li>
+                )
+              }
               return (
                 <li
                   key={doc.id}
@@ -122,14 +161,19 @@ export default function Sidebar({
                         {doc.name}
                       </span>
                       <span className="doc-tile__sub">
-                        {doc.pages} pages · {doc.sizeLabel}
+                        {doc.status === 'processing'
+                          ? readingLabel(doc).replace(' your PDF', '')
+                          : doc.status === 'failed'
+                            ? 'Couldn’t read this PDF'
+                            : sizeLabel(doc)}
                       </span>
                     </span>
                   </button>
+                  <EmbedRing doc={doc} onRetry={onRetryEmbed} />
                   <button
                     type="button"
                     className="doc-tile__delete"
-                    onClick={() => onDelete(doc.id)}
+                    onClick={() => setDeletingId(doc.id)}
                     aria-label={`Delete ${doc.name}`}
                     title="Delete"
                   >

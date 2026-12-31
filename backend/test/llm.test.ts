@@ -111,6 +111,13 @@ describe("GeminiLLM", () => {
     expect(calls).toEqual(["emb", "emb"]);
   });
 
+  it("marks a busy or rate-limited failure as temporary, a rejected request as not", async () => {
+    const limited = llm(makeClient(() => "", () => new HttpError(429)).client);
+    await expect(limited.embed(["a"], "document")).rejects.toMatchObject({ temporary: true });
+    const rejected = llm(makeClient(() => "", () => new HttpError(400)).client);
+    await expect(rejected.embed(["a"], "document")).rejects.toMatchObject({ temporary: false });
+  });
+
   it("400 throws immediately", async () => {
     const { client, calls } = makeClient(() => new HttpError(400));
     await expect(llm(client).generateJson("p", {})).rejects.toBeInstanceOf(LLMError);

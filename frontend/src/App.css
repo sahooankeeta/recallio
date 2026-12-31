@@ -642,7 +642,8 @@
   background: var(--orange);
 }
 
-.progress__bar.is-uploading {
+.progress__bar.is-uploading,
+.progress__bar.is-processing {
   transition: width 0.3s ease-out;
 }
 
@@ -905,6 +906,22 @@
 
 .dots__dot.is-current {
   background: var(--orange);
+}
+
+.dots__dot.is-loading {
+  background: var(--peach);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .dots__dot.is-loading {
+    animation: blink 1.2s ease-in-out infinite;
+  }
+}
+
+@keyframes blink {
+  50% {
+    opacity: 0.3;
+  }
 }
 
 .dots__dot.is-correct {
@@ -1328,8 +1345,15 @@
   color: var(--teal-deep);
 }
 
-.result__actions .submit {
+.result__actions {
+  display: grid;
+  gap: 10px;
+}
+
+.result__actions .submit,
+.result__actions .ghost-btn {
   width: 100%;
+  justify-content: center;
 }
 
 /* ---------- Steps ---------- */
@@ -1449,4 +1473,89 @@
   .viewer {
     height: 70vh;
   }
+}
+
+/* Embedding progress */
+.embed-ring {
+  display: inline-block;
+  flex: none;
+  width: 18px;
+  height: 18px;
+  vertical-align: middle;
+}
+
+.embed-ring svg {
+  display: block;
+  transform: rotate(-90deg);
+}
+
+.embed-ring circle {
+  fill: none;
+  stroke-width: 3;
+}
+
+.embed-ring__track {
+  stroke: rgba(43, 35, 80, 0.15);
+}
+
+.embed-ring__fill {
+  stroke: var(--teal);
+  stroke-linecap: round;
+  transition: stroke-dashoffset 0.4s ease-out;
+}
+
+.embed-retry {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: var(--coral);
+  color: var(--white);
+  font-size: 13px;
+  font-weight: 900;
+  line-height: 1;
+  vertical-align: middle;
+}
+
+.embed-retry:focus-visible {
+  outline: 3px solid var(--ink);
+  outline-offset: 2px;
+}
+
+/* Quiz header and waiting states */
+.quiz-doc {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.quiz-wait {
+  display: grid;
+  flex: 1;
+  place-content: center;
+  justify-items: center;
+  gap: 16px;
+  min-height: 240px;
+  text-align: center;
+}
+
+.quiz-wait__text {
+  font-size: 20px;
+  font-weight: 800;
+}
+
+/* Keep the retry button clear of the delete button next to it. */
+.doc-tile .embed-ring,
+.doc-tile .embed-retry {
+  margin-right: 10px;
+}
+
+.doc-list .confirm {
+  margin-bottom: 0;
+}
+
+.doc-list .confirm p {
+  overflow-wrap: anywhere;
 }

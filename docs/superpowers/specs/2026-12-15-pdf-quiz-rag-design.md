@@ -169,7 +169,7 @@ Generation runs in the background (Claude's call: free-tier rate limits can make
 minute, too long for one request once deployed):
 
 - `POST /documents/{id}/quiz {count?, topic = null}` → `count` defaults to
-  `QUIZ_DEFAULT_COUNT` from `backend/.env` (default **5**, user's decision; read in
+  `QUIZ_DEFAULT_COUNT` from `backend/.env` (default **10**, user's decision; read in
   `env.ts`, listed in `.env.example`); sets `quiz_status=generating`,
   starts a background job, returns 202. Refused with 409 if one is already generating
   or the document isn't `ready`.

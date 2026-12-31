@@ -8,23 +8,45 @@ import {
   RecallSpot,
 } from './Illustrations'
 import { uploadPdf, type UploadHandle } from '../upload'
-import { getDocument, pollUntil, requestUploadTarget, startProcessing } from '../documents'
+import { ensureProcessing, getDocument, pollUntil, requestUploadTarget, type DocumentOut } from '../documents'
+import { formatSize } from '../data'
+import { readingLabel, readingPercent } from '../embedProgress'
+import EmbedRing from './EmbedRing'
 import { ApiError } from '../api'
 
 const MAX_MB = 20
 type Status = 'idle' | 'uploading' | 'processing' | 'done'
 
-function formatSize(bytes: number) {
-  if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+type UploadPanelProps = {
+  docs: DocumentOut[]
+  /**
+   * The document this card uploaded, once the file is fully stored. App keeps it, to reset
+   * the card when it's deleted.
+   */
+  documentId: string | null
+  onDocumentId: (id: string | null) => void
+  /** Reloads `docs`; called when the uploaded document's state changes. */
+  onChanged: () => Promise<void>
+  /** Generates and opens the quiz. Rejects if it can't start. */
+  onStartQuiz: (id: string) => Promise<void>
+  onRetryEmbed: (id: string) => void
 }
 
-export default function UploadPanel() {
+export default function UploadPanel({
+  docs,
+  documentId,
+  onDocumentId,
+  onChanged,
+  onStartQuiz,
+  onRetryEmbed,
+}: UploadPanelProps) {
   const [file, setFile] = useState<File | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [dragging, setDragging] = useState(false)
   const [status, setStatus] = useState<Status>('idle')
   const [progress, setProgress] = useState(0)
+  const [starting, setStarting] = useState(false)
+  const uploadedDoc = docs.find((d) => d.id === documentId)
   const uploadRef = useRef<UploadHandle | null>(null)
   const abortControllerRef = useRef<AbortController | null>(null)
 
@@ -47,6 +69,7 @@ export default function UploadPanel() {
     setStatus('idle')
     setProgress(0)
     setFile(candidate)
+    onDocumentId(null)
     abortControllerRef.current?.abort()
     abortControllerRef.current = null
     uploadRef.current?.abort()
@@ -78,26 +101,36 @@ export default function UploadPanel() {
     e.preventDefault()
     if (!file || status !== 'idle') return
     setError(null)
-    setStatus('uploading')
+    setStatus(documentId ? 'processing' : 'uploading')
 
     abortControllerRef.current=new AbortController();
     const signal=abortControllerRef.current.signal;
 
+    // Already uploaded: a retry only has to read it. Uploading again would add a second copy.
+    let id = documentId
     try {
-      const target = await requestUploadTarget(file)
-      if (signal.aborted) return
-      const handle = uploadPdf(file, target, setProgress)
-      uploadRef.current = handle
-      await handle.done
+      if (!id) {
+        const target = await requestUploadTarget(file)
+        if (signal.aborted) return
+        const handle = uploadPdf(file, target, setProgress)
+        uploadRef.current = handle
+        await handle.done
+        if(signal.aborted) return
+        id = target.document_id
+        onDocumentId(id)
+        setStatus('processing');
+      }
+      const uploadedId = id
+      await ensureProcessing(uploadedId)
       if(signal.aborted) return
-      setStatus('processing');
-      await startProcessing(target.document_id)
-      if(signal.aborted) return
+      void onChanged()
       const doc = await pollUntil(
-        () => getDocument(target.document_id),
+        () => getDocument(uploadedId),
         (d) => d.status === 'ready' || d.status === 'failed',
-        { intervalMs: 2000, signal },
+        { intervalMs: 1000, signal },
       )
+      await onChanged()
+      if (signal.aborted) return
       if(doc.status === 'failed') {
         setError(doc.error || 'Processing failed. Please try again.')
         setStatus('idle')
@@ -108,9 +141,28 @@ export default function UploadPanel() {
       setStatus('done')
     } catch (err) {
       if (signal.aborted) return
-      console.error('[upload] resumable upload failed', err)
-      setError(err instanceof ApiError ? err.message : 'Upload interrupted. Hit “Resume upload” to continue where it stopped.')
+      console.error('[upload] failed', err)
+      if (err instanceof ApiError && err.status === 404) onDocumentId(null) // deleted elsewhere
+      setError(
+        err instanceof ApiError
+          ? err.message
+          : id
+            ? 'Your PDF is uploaded, but we lost the connection while reading it. Hit “Try again” to continue.'
+            : 'Upload interrupted. Hit “Resume upload” to continue where it stopped.',
+      )
       setStatus('idle')
+    }
+  }
+
+  async function startQuiz() {
+    if (!documentId) return
+    setError(null)
+    setStarting(true)
+    try {
+      await onStartQuiz(documentId)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Couldn’t start the quiz.')
+      setStarting(false)
     }
   }
 
@@ -187,11 +239,11 @@ export default function UploadPanel() {
                 </p>
                 <p className="file-chip__size">
                   {status === 'done'
-                    ? 'Uploaded — building your cards'
+                    ? 'Ready when you are'
                     : status === 'uploading'
                       ? `${progress}% of ${formatSize(file.size)}`
                       : status === 'processing'
-                        ? 'Reading your PDF…'
+                        ? readingLabel(uploadedDoc)
                         : formatSize(file.size)}
                 </p>
                 {status !== 'idle' && (
@@ -201,12 +253,17 @@ export default function UploadPanel() {
                       style={
                         status === 'uploading'
                           ? { width: `${Math.max(4, progress)}%` }
-                          : undefined
+                          : status === 'processing'
+                            ? { width: `${Math.max(4, uploadedDoc ? readingPercent(uploadedDoc) : 0)}%` }
+                            : undefined
                       }
                     />
                   </span>
                 )}
               </div>
+              {uploadedDoc && (
+                <EmbedRing doc={uploadedDoc} onRetry={onRetryEmbed} />
+              )}
               {status === 'done' ? (
                 <span className="file-chip__ok" aria-label="Uploaded">
                   <CheckIcon width={18} height={18} />
@@ -225,6 +282,17 @@ export default function UploadPanel() {
             </div>
           )}
 
+          {status === 'done' ? (
+          <button
+            type="button"
+            className="submit"
+            onClick={startQuiz}
+            disabled={starting}
+          >
+            {starting ? 'Starting…' : 'Start quiz'}
+            {!starting && <ArrowIcon width={20} height={20} />}
+          </button>
+          ) : (
           <button
             type="submit"
             className="submit"
@@ -232,15 +300,16 @@ export default function UploadPanel() {
           >
             {status === 'uploading'
               ? 'Uploading…'
-              :  status === 'done'
-                ? 'Submitted'
-                : status === 'processing'
-                  ? 'Reading your PDF…'
-                  : progress > 0
-                    ? 'Resume upload'
-                    : 'Submit PDF'}
+              : status === 'processing'
+                  ? readingLabel(uploadedDoc)
+                  : documentId
+                    ? 'Try again'
+                    : progress > 0
+                      ? 'Resume upload'
+                      : 'Submit PDF'}
             {status === 'idle' && <ArrowIcon width={20} height={20} />}
           </button>
+          )}
         </form>
       </section>
 
