@@ -1,6 +1,6 @@
 // The only module (with retrieval.ts) that touches the chunks.embedding vector column,
 // which Prisma doesn't model, so it goes through raw SQL.
-import type { Prisma, PrismaClient } from "../generated/prisma/client.js";
+import { Prisma, type PrismaClient } from "../generated/prisma/client.js";
 import type { ChunkDraft } from "./chunking.js";
 
 type Db = PrismaClient | Prisma.TransactionClient;
@@ -34,13 +34,11 @@ export async function findUnembedded(db: Db, documentId: string): Promise<{ id: 
 }
 
 /**
- * Fills in the embeddings of chunks that are already saved.
- *
- * YOUR TURN: this works, but sends one UPDATE per chunk, so 100 chunks means 100 trips to
- * the database. Rewrite it to save the whole batch with a single statement.
+ * Fills in the embeddings of chunks that are already saved, the whole batch in one statement:
+ * VALUES acts as a temporary table, and each chunk takes the vector whose id matches its own.
  */
 export async function saveEmbeddings(db: Db, rows: ChunkEmbedding[]): Promise<void> {
-  for (const { id, embedding } of rows) {
-    await db.$executeRaw`UPDATE chunks SET embedding = ${toVectorLiteral(embedding)}::vector WHERE id = ${id}`;
-  }
+  if (rows.length === 0) return;
+  const values = rows.map(({ id, embedding }) => Prisma.sql`(${id}::int, ${toVectorLiteral(embedding)}::vector)`);
+  await db.$executeRaw`UPDATE chunks SET embedding = v.embedding FROM (VALUES ${Prisma.join(values)}) AS v(id, embedding) WHERE chunks.id = v.id`;
 }
