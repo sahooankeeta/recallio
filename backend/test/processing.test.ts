@@ -5,7 +5,7 @@ import { prisma } from "../src/db.js";
 import { LLMError } from "../src/llm.js";
 import { extractPages } from "../src/rag/extract.js";
 import { toVectorLiteral } from "../src/rag/vectors.js";
-import { FakeLLM, type FakeStorage } from "./fakes.js";
+import { beforeEmbed, FakeLLM, type FakeStorage } from "./fakes.js";
 import { createTestUser, testApp, type TestUser } from "./helpers.js";
 import { makePdf } from "./pdfs.js";
 
@@ -74,6 +74,7 @@ describe("processing", () => {
     const rows = await prisma.$queryRaw<{ n: bigint }[]>`
       SELECT count(*) AS n FROM chunks WHERE document_id = ${id}::uuid AND embedding IS NOT NULL`;
     expect(Number(rows[0]?.n)).toBe(count);
+    expect(doc).toMatchObject({ embedStatus: "ready", chunksTotal: count, chunksEmbedded: count });
     expect(s.llm.embedCalls).toHaveLength(1);
     expect(s.llm.embedCalls[0]?.task).toBe("document");
   });
@@ -90,7 +91,37 @@ describe("processing", () => {
     expect(s.llm.embedCalls).toHaveLength(0);
   });
 
-  it("LLMError marks failed", async () => {
+  it("is ready with chunks saved before embedding starts", async () => {
+    let seen: object | null = null;
+    let id = "";
+    const llm = beforeEmbed(new FakeLLM(), async () => {
+      const doc = await prisma.document.findUniqueOrThrow({ where: { id }, include: { chunks: true } });
+      seen = { status: doc.status, embedStatus: doc.embedStatus, hasChunks: doc.chunks.length > 0 };
+    });
+    const s = await setup(llm);
+    app = s.app;
+    id = await newDoc(s.user, s.storage, makePdf(["Some real text."]));
+    await post(s.app, s.user, id);
+    await settle();
+    expect(seen).toEqual({ status: "ready", embedStatus: "running", hasChunks: true });
+  });
+
+  it("reprocessing a failed document starts clean", async () => {
+    const s = await setup();
+    app = s.app;
+    const id = await newDoc(s.user, s.storage, makePdf(["Some real text."]));
+    await prisma.chunk.createMany({
+      data: [0, 1, 2].map((index) => ({ documentId: id, index, pageStart: 1, pageEnd: 1, text: "old" })),
+    });
+    await prisma.document.update({ where: { id }, data: { status: "failed", chunksTotal: 3, chunksEmbedded: 2 } });
+    await post(s.app, s.user, id);
+    await settle();
+    const doc = await prisma.document.findUniqueOrThrow({ where: { id }, include: { chunks: true } });
+    expect(doc.chunks.map((c) => c.text)).not.toContain("old");
+    expect(doc).toMatchObject({ chunksTotal: doc.chunks.length, chunksEmbedded: doc.chunks.length });
+  });
+
+  it("embedding failure keeps the document ready", async () => {
     const llm = new FakeLLM([], () => {
       throw new LLMError("boom secret-ish detail");
     });
@@ -100,9 +131,8 @@ describe("processing", () => {
     await post(s.app, s.user, id);
     await settle();
     const doc = await prisma.document.findUniqueOrThrow({ where: { id } });
-    expect(doc.status).toBe("failed");
-    expect(doc.error).toBe("Embedding service unavailable, try again");
-    expect(await prisma.chunk.count({ where: { documentId: id } })).toBe(0);
+    expect(doc).toMatchObject({ status: "ready", error: null, embedStatus: "failed" });
+    expect(await prisma.chunk.count({ where: { documentId: id } })).toBeGreaterThan(0);
   });
 
   it("processing twice is 409", async () => {

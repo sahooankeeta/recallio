@@ -84,3 +84,14 @@ export class FakeLLM implements LLM {
     return this.embedFn(texts, task);
   }
 }
+
+/** Runs `hook` (with the 0-based call number) before each embed call; a throw fails that call. */
+export function beforeEmbed(llm: FakeLLM, hook: (call: number) => Promise<void>): FakeLLM {
+  const embed = llm.embed.bind(llm);
+  let calls = 0;
+  llm.embed = async (texts, task) => {
+    await hook(calls++);
+    return embed(texts, task);
+  };
+  return llm;
+}
