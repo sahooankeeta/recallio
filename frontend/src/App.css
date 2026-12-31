@@ -1544,3 +1544,17 @@
   font-size: 20px;
   font-weight: 800;
 }
+
+/* Keep the retry button clear of the delete button next to it. */
+.doc-tile .embed-ring,
+.doc-tile .embed-retry {
+  margin-right: 10px;
+}
+
+.doc-list .confirm {
+  margin-bottom: 0;
+}
+
+.doc-list .confirm p {
+  overflow-wrap: anywhere;
+}

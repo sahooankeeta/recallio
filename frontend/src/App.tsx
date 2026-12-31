@@ -7,8 +7,7 @@ import AuthPage from './components/AuthPage'
 import { currentUser, logout, onAuthChange, type User } from './auth'
 import type { View } from './data'
 import { useDocuments } from './useDocuments'
-import { ApiError } from './api'
-import { startQuiz } from './documents'
+import { ensureQuiz } from './documents'
 import './App.css'
 
 function App() {
@@ -39,16 +38,8 @@ function App() {
 
   /** Opens the document's quiz, generating one first if it has none. Only ever runs on a click. */
   async function openQuiz(docId: string) {
-    const quizStatus = docs.find((d) => d.id === docId)?.quiz_status ?? 'none'
-    if (quizStatus === 'none' || quizStatus === 'failed') {
-      try {
-        await startQuiz(docId)
-      } catch (err) {
-        // Already being generated (say, from another tab): just open it.
-        if (!(err instanceof ApiError && err.message === 'A quiz is already being generated')) throw err
-      }
-      await refresh()
-    }
+    await ensureQuiz(docId)
+    await refresh()
     setView({ kind: 'quiz', docId })
   }
 

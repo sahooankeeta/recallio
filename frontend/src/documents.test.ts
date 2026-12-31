@@ -10,7 +10,7 @@ vi.mock('./supabase', () => ({
 
 const { API_URL } = await import('./api')
 const {
-  deleteDocument, getDocument, getFileUrl, getQuiz, listDocuments, nextBatch,
+  deleteDocument, ensureQuiz, getDocument, getFileUrl, getQuiz, listDocuments, nextBatch,
   pollUntil, requestUploadTarget, retryEmbedding, startProcessing, startQuiz,
 } = await import('./documents')
 
@@ -105,6 +105,32 @@ describe('document list, file and quiz calls', () => {
     expect(init?.method).toBe('POST')
     expect(new Headers(init?.headers).get('Content-Type')).toBe('application/json')
     expect(JSON.parse(init?.body as string)).toEqual({ have: 8 })
+  })
+})
+
+describe('ensureQuiz', () => {
+  const methods = () => fetchMock.mock.calls.map(([, init]) => init?.method ?? 'GET')
+
+  it.each(['generating', 'paused', 'ready'])('keeps a quiz that is %s', async (status) => {
+    reply(200, { status })
+    await ensureQuiz('d1')
+    expect(methods()).toEqual(['GET'])
+  })
+
+  it.each(['none', 'failed'])('generates one when the status is %s', async (status) => {
+    reply(200, { status })
+    reply(202, { status: 'generating' })
+    await ensureQuiz('d1')
+    expect(methods()).toEqual(['GET', 'POST'])
+  })
+
+  it('is fine with another tab starting it first, but reports other refusals', async () => {
+    reply(200, { status: 'none' })
+    reply(409, { detail: 'A quiz is already being generated' })
+    await expect(ensureQuiz('d1')).resolves.toBeUndefined()
+    reply(200, { status: 'none' })
+    reply(409, { detail: "Document isn't ready yet" })
+    await expect(ensureQuiz('d1')).rejects.toThrow("Document isn't ready yet")
   })
 })
 

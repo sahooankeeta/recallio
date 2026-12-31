@@ -28,6 +28,7 @@ export default function Sidebar({
 }: SidebarProps) {
   const uploadActive = view.kind === 'upload'
   const [confirmingClear, setConfirmingClear] = useState(false)
+  const [deletingId, setDeletingId] = useState<string | null>(null)
 
   return (
     <aside className="sidebar">
@@ -105,6 +106,39 @@ export default function Sidebar({
           <ul className="doc-list">
             {docs.map((doc) => {
               const active = view.kind !== 'upload' && view.docId === doc.id
+              if (doc.id === deletingId) {
+                return (
+                  <li key={doc.id}>
+                    <div
+                      className="confirm"
+                      role="alertdialog"
+                      aria-label={`Delete ${doc.name}`}
+                    >
+                      <p>Delete “{doc.name}” and its quiz?</p>
+                      <div className="confirm__actions">
+                        <button
+                          type="button"
+                          className="confirm__yes"
+                          onClick={() => {
+                            onDelete(doc.id)
+                            setDeletingId(null)
+                          }}
+                        >
+                          Delete
+                        </button>
+                        <button
+                          type="button"
+                          className="confirm__no"
+                          onClick={() => setDeletingId(null)}
+                          autoFocus
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    </div>
+                  </li>
+                )
+              }
               return (
                 <li
                   key={doc.id}
@@ -138,7 +172,7 @@ export default function Sidebar({
                   <button
                     type="button"
                     className="doc-tile__delete"
-                    onClick={() => onDelete(doc.id)}
+                    onClick={() => setDeletingId(doc.id)}
                     aria-label={`Delete ${doc.name}`}
                     title="Delete"
                   >

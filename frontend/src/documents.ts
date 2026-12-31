@@ -2,7 +2,7 @@
 // Write these in order: TODO 1 to 4 here, 5 in upload.ts, 6 to 8 in UploadPanel.tsx.
 // Check TODOs 1 to 4 with: npx vitest run src/documents.test.ts
 
-import { apiJson } from "./api"
+import { ApiError, apiJson } from "./api"
 
 export type DocStatus = 'pending_upload' | 'processing' | 'ready' | 'failed'
 
@@ -91,6 +91,21 @@ export async function startQuiz(id: string): Promise<QuizOut> {
 
 export async function getQuiz(id: string): Promise<QuizOut> {
   return apiJson<QuizOut>(`/documents/${id}/quiz`)
+}
+
+/**
+ * Makes sure the document has a quiz to open. Asks the backend first, so a quiz made in
+ * another tab or on another device is opened rather than replaced.
+ */
+export async function ensureQuiz(id: string): Promise<void> {
+  const { status } = await getQuiz(id)
+  if (status !== 'none' && status !== 'failed') return
+  try {
+    await startQuiz(id)
+  } catch (err) {
+    // Another tab got there first: that quiz is the one to open.
+    if (!(err instanceof ApiError && err.message === 'A quiz is already being generated')) throw err
+  }
 }
 
 /** Asks for the next batch of a paused quiz. `have` is the number of questions loaded. */
