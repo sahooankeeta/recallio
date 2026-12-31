@@ -18,6 +18,9 @@ type Status = 'idle' | 'uploading' | 'processing' | 'done'
 
 type UploadPanelProps = {
   docs: DocumentOut[]
+  /** The document this card uploaded. App keeps it, to reset the card when it's deleted. */
+  documentId: string | null
+  onDocumentId: (id: string | null) => void
   /** Reloads `docs`; called when the uploaded document's state changes. */
   onChanged: () => Promise<void>
   /** Generates and opens the quiz. Rejects if it can't start. */
@@ -27,6 +30,8 @@ type UploadPanelProps = {
 
 export default function UploadPanel({
   docs,
+  documentId,
+  onDocumentId,
   onChanged,
   onStartQuiz,
   onRetryEmbed,
@@ -36,7 +41,6 @@ export default function UploadPanel({
   const [dragging, setDragging] = useState(false)
   const [status, setStatus] = useState<Status>('idle')
   const [progress, setProgress] = useState(0)
-  const [documentId, setDocumentId] = useState<string | null>(null)
   const [starting, setStarting] = useState(false)
   const uploadedDoc = docs.find((d) => d.id === documentId)
   const uploadRef = useRef<UploadHandle | null>(null)
@@ -61,7 +65,7 @@ export default function UploadPanel({
     setStatus('idle')
     setProgress(0)
     setFile(candidate)
-    setDocumentId(null)
+    onDocumentId(null)
     abortControllerRef.current?.abort()
     abortControllerRef.current = null
     uploadRef.current?.abort()
@@ -108,7 +112,7 @@ export default function UploadPanel({
       setStatus('processing');
       await startProcessing(target.document_id)
       if(signal.aborted) return
-      setDocumentId(target.document_id)
+      onDocumentId(target.document_id)
       void onChanged()
       const doc = await pollUntil(
         () => getDocument(target.document_id),

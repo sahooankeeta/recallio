@@ -10,7 +10,7 @@ vi.mock('./supabase', () => ({
 
 const { API_URL } = await import('./api')
 const {
-  deleteDocument, ensureQuiz, getDocument, getFileUrl, getQuiz, listDocuments, nextBatch,
+  canRetryProcessing, deleteDocument, ensureQuiz, getDocument, getFileUrl, getQuiz, listDocuments, nextBatch,
   pollUntil, requestUploadTarget, retryEmbedding, startProcessing, startQuiz,
 } = await import('./documents')
 
@@ -105,6 +105,17 @@ describe('document list, file and quiz calls', () => {
     expect(init?.method).toBe('POST')
     expect(new Headers(init?.headers).get('Content-Type')).toBe('application/json')
     expect(JSON.parse(init?.body as string)).toEqual({ have: 8 })
+  })
+})
+
+describe('canRetryProcessing', () => {
+  it('offers a retry only when trying again could help', () => {
+    const failed = (error: string | null) => canRetryProcessing({ status: 'failed', error })
+    expect(failed('Processing failed')).toBe(true)
+    expect(failed(null)).toBe(true)
+    expect(failed('Could not read this PDF')).toBe(false)
+    expect(failed("No text found — scanned PDFs aren't supported yet")).toBe(false)
+    expect(canRetryProcessing({ status: 'ready', error: null })).toBe(false)
   })
 })
 

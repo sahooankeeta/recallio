@@ -60,6 +60,14 @@ export async function startProcessing(id: string): Promise<DocumentOut> {
   return apiJson<DocumentOut>(`/documents/${id}/process`, { method: 'POST' })
 }
 
+/** Errors about the PDF itself (processJob.ts in the backend); trying again can't help. */
+const UNREADABLE = ['Could not read this PDF', "No text found — scanned PDFs aren't supported yet"]
+
+/** Whether processing failed for a reason that may have passed. */
+export function canRetryProcessing(doc: Pick<DocumentOut, 'status' | 'error'>): boolean {
+  return doc.status === 'failed' && !UNREADABLE.includes(doc.error ?? '')
+}
+
 /** The document's current state. */
 export async function getDocument(id: string): Promise<DocumentOut> {
  return apiJson<DocumentOut>(`/documents/${id}`,{method:'GET'})

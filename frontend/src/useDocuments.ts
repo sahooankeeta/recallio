@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { deleteDocument, listDocuments, retryEmbedding, type DocumentOut } from './documents'
+import { deleteDocument, listDocuments, retryEmbedding, startProcessing, type DocumentOut } from './documents'
 import { needsPolling } from './embedProgress'
 
 const POLL_MS = 2000
@@ -81,5 +81,17 @@ export function useDocuments(userId: string | undefined) {
     [refresh],
   )
 
-  return { docs, error, refresh, remove, removeAll, retryEmbed }
+  /** Processes a failed document again. Rejects if that can't start. */
+  const retryProcessing = useCallback(
+    async (id: string) => {
+      try {
+        await startProcessing(id)
+      } finally {
+        await refresh()
+      }
+    },
+    [refresh],
+  )
+
+  return { docs, error, refresh, remove, removeAll, retryEmbed, retryProcessing }
 }

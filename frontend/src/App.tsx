@@ -20,18 +20,29 @@ function App() {
     return onAuthChange(setUser)
   }, [])
   const [view, setView] = useState<View>({ kind: 'upload' })
-  const { docs, error, refresh, remove, removeAll, retryEmbed } = useDocuments(user?.id)
+  const { docs, error, refresh, remove, removeAll, retryEmbed, retryProcessing } =
+    useDocuments(user?.id)
+  // The upload card's document. Deleting it bumps the key, which gives a fresh, empty card.
+  const [uploadedId, setUploadedId] = useState<string | null>(null)
+  const [uploadKey, setUploadKey] = useState(0)
 
   const activeDoc =
     view.kind === 'upload' ? undefined : docs.find((d) => d.id === view.docId)
 
+  function resetUpload() {
+    setUploadedId(null)
+    setUploadKey((k) => k + 1)
+  }
+
   function deleteDoc(id: string) {
+    if (id === uploadedId) resetUpload()
     void remove(id)
     // Leave the preview/quiz if the open document was the one removed.
     if (view.kind !== 'upload' && view.docId === id) setView({ kind: 'upload' })
   }
 
   function clearAll() {
+    if (uploadedId) resetUpload()
     void removeAll()
     setView({ kind: 'upload' })
   }
@@ -47,7 +58,10 @@ function App() {
     if (!activeDoc)
       return (
         <UploadPanel
+          key={uploadKey}
           docs={docs}
+          documentId={uploadedId}
+          onDocumentId={setUploadedId}
           onChanged={refresh}
           onStartQuiz={openQuiz}
           onRetryEmbed={retryEmbed}
@@ -72,6 +86,7 @@ function App() {
         doc={activeDoc}
         onBack={() => setView({ kind: 'upload' })}
         onStartQuiz={() => openQuiz(activeDoc.id)}
+        onRetry={() => retryProcessing(activeDoc.id)}
       />
     )
   }
