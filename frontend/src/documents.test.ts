@@ -9,7 +9,10 @@ vi.mock('./supabase', () => ({
 }))
 
 const { API_URL } = await import('./api')
-const { getDocument, pollUntil, requestUploadTarget, startProcessing } = await import('./documents')
+const {
+  deleteDocument, getDocument, getFileUrl, getQuiz, listDocuments, nextBatch,
+  pollUntil, requestUploadTarget, retryEmbedding, startProcessing, startQuiz,
+} = await import('./documents')
 
 const fetchMock = vi.fn<typeof fetch>()
 
@@ -64,6 +67,44 @@ describe('document calls', () => {
     const [url, init] = fetchMock.mock.calls[0]!
     expect(url).toBe(`${API_URL}/documents/d1`)
     expect(init?.method ?? 'GET').toBe('GET')
+  })
+})
+
+describe('document list, file and quiz calls', () => {
+  it.each([
+    ['listDocuments', () => listDocuments(), 'GET', '/documents'],
+    ['retryEmbedding', () => retryEmbedding('d1'), 'POST', '/documents/d1/embed'],
+    ['startQuiz', () => startQuiz('d1'), 'POST', '/documents/d1/quiz'],
+    ['getQuiz', () => getQuiz('d1'), 'GET', '/documents/d1/quiz'],
+  ])('%s calls its route without a body and returns the reply', async (_name, call, method, path) => {
+    reply(200, { ok: 1 })
+    expect(await call()).toEqual({ ok: 1 })
+    const [url, init] = fetchMock.mock.calls[0]!
+    expect(url).toBe(`${API_URL}${path}`)
+    expect(init?.method ?? 'GET').toBe(method)
+    expect(init?.body).toBeUndefined()
+  })
+
+  it('getFileUrl unwraps the url', async () => {
+    reply(200, { url: 'https://files/x' })
+    expect(await getFileUrl('d1')).toBe('https://files/x')
+    expect(fetchMock.mock.calls[0]![0]).toBe(`${API_URL}/documents/d1/file-url`)
+  })
+
+  it('deleteDocument accepts an empty 204 reply', async () => {
+    fetchMock.mockResolvedValueOnce(new Response(null, { status: 204 }))
+    await expect(deleteDocument('d1')).resolves.toBeUndefined()
+    expect(fetchMock.mock.calls[0]![1]?.method).toBe('DELETE')
+  })
+
+  it('nextBatch sends how many questions are loaded', async () => {
+    reply(202, { status: 'generating' })
+    await nextBatch('d1', 8)
+    const [url, init] = fetchMock.mock.calls[0]!
+    expect(url).toBe(`${API_URL}/documents/d1/quiz/next`)
+    expect(init?.method).toBe('POST')
+    expect(new Headers(init?.headers).get('Content-Type')).toBe('application/json')
+    expect(JSON.parse(init?.body as string)).toEqual({ have: 8 })
   })
 })
 

@@ -6,6 +6,10 @@ import { apiJson } from "./api"
 
 export type DocStatus = 'pending_upload' | 'processing' | 'ready' | 'failed'
 
+export type EmbedStatus = 'none' | 'running' | 'ready' | 'failed'
+/** `paused`: a batch is waiting to be answered and more can be requested. */
+export type QuizStatus = 'none' | 'generating' | 'paused' | 'ready' | 'failed'
+
 /** A document as the backend returns it (toDocumentOut in backend/src/routes/documents.ts). */
 export type DocumentOut = {
   id: string
@@ -15,8 +19,31 @@ export type DocumentOut = {
   status: DocStatus
   error: string | null
   created_at: string
-  quiz_status: 'none' | 'generating' | 'ready' | 'failed'
+  quiz_status: QuizStatus
   question_count: number
+  embed_status: EmbedStatus
+  chunks_total: number
+  chunks_embedded: number
+}
+
+export type QuizQuestion = {
+  prompt: string
+  options: [string, string, string, string]
+  answer: 0 | 1 | 2 | 3
+}
+
+/** A quiz as the backend returns it (toQuizOut in backend/src/routes/documents.ts). */
+export type QuizOut = {
+  status: QuizStatus
+  topic: string | null
+  /** How many questions were asked for; `questions` may still be growing towards it. */
+  expected: number
+  error: string | null
+  questions: QuizQuestion[]
+  /** Position of the newest batch's first question. */
+  batch_start: number
+  /** How many questions are being generated right now. */
+  loading: number
 }
 
 /** Where the backend wants the browser to upload the PDF. */
@@ -36,6 +63,43 @@ export async function startProcessing(id: string): Promise<DocumentOut> {
 /** The document's current state. */
 export async function getDocument(id: string): Promise<DocumentOut> {
  return apiJson<DocumentOut>(`/documents/${id}`,{method:'GET'})
+}
+
+/** The user's documents, newest first. */
+export async function listDocuments(): Promise<DocumentOut[]> {
+  return apiJson<DocumentOut[]>('/documents')
+}
+
+export async function deleteDocument(id: string): Promise<void> {
+  return apiJson<void>(`/documents/${id}`, { method: 'DELETE' })
+}
+
+/** A temporary link to the PDF itself. */
+export async function getFileUrl(id: string): Promise<string> {
+  return (await apiJson<{ url: string }>(`/documents/${id}/file-url`)).url
+}
+
+/** Restarts an embedding that failed; finished chunks are kept. */
+export async function retryEmbedding(id: string): Promise<DocumentOut> {
+  return apiJson<DocumentOut>(`/documents/${id}/embed`, { method: 'POST' })
+}
+
+/** Generates a new quiz, replacing the document's current one. */
+export async function startQuiz(id: string): Promise<QuizOut> {
+  return apiJson<QuizOut>(`/documents/${id}/quiz`, { method: 'POST' })
+}
+
+export async function getQuiz(id: string): Promise<QuizOut> {
+  return apiJson<QuizOut>(`/documents/${id}/quiz`)
+}
+
+/** Asks for the next batch of a paused quiz. `have` is the number of questions loaded. */
+export async function nextBatch(id: string, have: number): Promise<QuizOut> {
+  return apiJson<QuizOut>(`/documents/${id}/quiz/next`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ have }),
+  })
 }
 
 export type PollOptions<T> = {
