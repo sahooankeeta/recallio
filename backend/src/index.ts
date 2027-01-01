@@ -14,7 +14,7 @@ const storage = new SupabaseStorage({
 });
 const llm = createLLM();
 
-const deps = { prisma, auth, storage, llm };
+const deps = { prisma, auth, storage, llm, staticDir: env.STATIC_DIR };
 const app = await buildApp(deps);
 
 const shutdown = async () => {

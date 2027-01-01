@@ -1,0 +1,5 @@
+services:
+  app:
+    image: recallio:local
+    ports: [5173:8080]
+    env_file: ./backend/.env

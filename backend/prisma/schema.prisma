@@ -8,6 +8,8 @@ generator client {
   provider        = "prisma-client"
   output          = "../src/generated/prisma"
   moduleFormat    = "esm"
+  // Explicit, because Prisma otherwise guesses from tsconfig.json, which the Docker build copies later.
+  importFileExtension = "js"
   previewFeatures = ["postgresqlExtensions"]
 }
 
