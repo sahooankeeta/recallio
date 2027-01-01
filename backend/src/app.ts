@@ -1,4 +1,5 @@
 import cors from "@fastify/cors";
+import fastifyStatic from "@fastify/static";
 import Fastify, { type FastifyInstance } from "fastify";
 import { type AuthVerifier, requireUser } from "./auth.js";
 import { env } from "./env.js";
@@ -14,6 +15,8 @@ export type AppDeps = {
   llm: LLM;
   /** Receives the background processing promise (tests await it). Default: fire and forget. */
   runJob?: (p: Promise<void>) => void;
+  /** Absolute path of the built frontend to serve at "/". Unset in development, where Vite serves it. */
+  staticDir?: string;
 };
 
 export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
@@ -33,11 +36,17 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
     allowedHeaders: ["Authorization", "Content-Type"],
   });
 
-  app.get("/", async (_req, reply) => reply.type("text/plain").send("Hello World"));
+  if (deps.staticDir) {
+    // One route per file (wildcard: false), so unknown paths still get the JSON 404 above.
+    await app.register(fastifyStatic, { root: deps.staticDir, wildcard: false });
+  } else {
+    app.get("/", async (_req, reply) => reply.type("text/plain").send("Hello World"));
+  }
 
   const authed = { preHandler: requireUser(deps.auth) };
 
   app.get("/auth/me", authed, async (req) => ({ id: req.user.id, email: req.user.email }));
+  app.get("/health", async () => ({ status: "ok" }));
 
   await app.register(documentsRoutes, deps);
 

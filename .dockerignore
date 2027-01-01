@@ -1,0 +1,10 @@
+# Never send these to Docker: secrets, and files the build recreates.
+**/.env
+**/.env.*
+**/node_modules
+**/dist
+backend/src/generated
+.git
+.claude
+.agents
+docs

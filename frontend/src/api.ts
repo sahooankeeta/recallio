@@ -4,7 +4,9 @@ import { getAccessToken } from './auth'
 import { supabase } from './supabase'
 
 export const API_URL: string = (
-  import.meta.env.VITE_API_URL || 'http://localhost:8000'
+  import.meta.env.VITE_API_URL ||
+  // The production build is served by the backend itself, so calls stay on the same origin.
+  (import.meta.env.PROD ? '' : 'http://localhost:8000')
 ).replace(/\/$/, '')
 
 /** A failed API call. `message` is the backend's `detail`; `status` the HTTP status. */

@@ -20,6 +20,7 @@ const int = (fallback: number) => z.coerce.number().int().positive().default(fal
 const schema = z.object({
   PORT: int(8000),
   CORS_ORIGINS: csv("http://localhost:5173"),
+  STATIC_DIR: z.string().trim().min(1).optional(),
 
   DATABASE_URL: required,
   DIRECT_URL: required,
