@@ -7,6 +7,8 @@ import { z } from "zod";
 import type { AppDeps } from "../app.js";
 import { requireUser } from "../auth.js";
 import { env } from "../env.js";
+import { LLMError } from "../llm.js";
+import { askDocument } from "../rag/ask.js";
 import { runEmbedding } from "../rag/embedJob.js";
 import { runProcessing } from "../rag/processJob.js";
 import { generateQuizBatch, QuizError } from "../rag/quizBatch.js";
@@ -83,6 +85,8 @@ const QuizBody = z.object({
     .max(20)
     .default([]),
 });
+
+const AskBody = z.object({ question: z.string().trim().min(1).max(500) });
 
 const UploadUrlBody = z.object({
   name: z
@@ -221,6 +225,29 @@ export const documentsRoutes: FastifyPluginAsync<AppDeps> = async (app, deps) =>
       };
     } catch (err) {
       if (err instanceof QuizError) throw new HttpError(422, err.message);
+      throw err;
+    }
+  });
+
+  // Answers one question from the document's embeddings. The chat itself lives in the browser.
+  app.post<{ Params: { id: string } }>("/documents/:id/ask", async (req) => {
+    const { question } = parseOr422(AskBody, req.body ?? {});
+    const doc = await getOwnedDocument(prisma, req.user.id, req.params.id);
+    if (doc.status !== "ready") throw new HttpError(409, "Document isn't ready yet");
+    if (doc.embedStatus !== "ready") {
+      throw new HttpError(409, "Still indexing this document. Try again shortly.");
+    }
+    try {
+      const { answer, sources } = await askDocument(doc.id, question, deps);
+      return {
+        answer,
+        sources: sources.map((s) => ({ page_start: s.pageStart, page_end: s.pageEnd, text: s.text })),
+      };
+    } catch (err) {
+      if (err instanceof LLMError && err.temporary) {
+        req.log.warn({ err }, "question could not be answered");
+        throw new HttpError(503, "The AI service is busy. Try again in a minute.");
+      }
       throw err;
     }
   });
