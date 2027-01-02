@@ -119,15 +119,6 @@ export default function PreviewPanel({
               makes it stick.
             </p>
 
-            <dl className="quiz-stats quiz-stats--two">
-              {doc.pages !== null && (
-                <div className="quiz-stat quiz-stat--teal">
-                  <dt>Pages</dt>
-                  <dd>{doc.pages}</dd>
-                </div>
-              )}
-            </dl>
-
             <button
               type="button"
               className="submit"

@@ -815,17 +815,6 @@
   font-size: 15px;
 }
 
-.quiz-stats {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 10px;
-  margin: 0;
-}
-
-.quiz-stats--two {
-  grid-template-columns: repeat(2, 1fr);
-}
-
 .quiz-stat {
   padding: 10px 8px;
   border-radius: 14px;
