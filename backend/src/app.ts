@@ -4,7 +4,7 @@ import Fastify, { type FastifyInstance } from "fastify";
 import { type AuthVerifier, requireUser } from "./auth.js";
 import { env } from "./env.js";
 import type { PrismaClient } from "./generated/prisma/client.js";
-import { documentsRoutes } from "./routes/documents.js";
+import { documentsRoutes, HttpError } from "./routes/documents.js";
 import type { Storage } from "./storage.js";
 import type { LLM } from "./llm.js";
 
@@ -27,7 +27,9 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   app.setErrorHandler((err: { statusCode?: number; message?: string }, req, reply) => {
     const status = err.statusCode && err.statusCode >= 400 && err.statusCode < 600 ? err.statusCode : 500;
     if (status >= 500) req.log.error(err);
-    return reply.code(status).send({ detail: status >= 500 ? "Internal server error" : (err.message ?? "Error") });
+    // An HttpError's message is written for the user; any other server error stays private.
+    const hide = status >= 500 && !(err instanceof HttpError);
+    return reply.code(status).send({ detail: hide ? "Internal server error" : (err.message ?? "Error") });
   });
 
   await app.register(cors, {

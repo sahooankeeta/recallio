@@ -58,3 +58,10 @@ export const depsFor = (llm: FakeLLM): AppDeps => ({
   storage: new FakeStorage(),
   llm,
 });
+
+/** Every text gets the vector `seedDoc` gives its chunks: distance 0, so everything matches. */
+export const nearEmbeddings = (texts: string[]) => texts.map(() => Array.from({ length: 768 }, () => 0.01));
+
+/** One-hot vectors, about 0.96 away from `seedDoc`'s chunks: nothing matches. */
+export const farEmbeddings = (texts: string[]) =>
+  texts.map(() => Array.from({ length: 768 }, (_, i) => (i === 0 ? 1 : 0)));

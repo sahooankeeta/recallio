@@ -111,6 +111,20 @@ export async function generateQuizBatch(id: string, soFar: QuizSoFar | null): Pr
   })
 }
 
+/** A passage of the PDF that an answer is based on. */
+export type AnswerSource = { page_start: number; page_end: number; text: string }
+
+export type Answer = { answer: string; sources: AnswerSource[] }
+
+/** Answers one question from the PDF's text. Earlier questions aren't taken into account. */
+export async function askDocument(id: string, question: string): Promise<Answer> {
+  return apiJson<Answer>(`/documents/${id}/ask`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ question }),
+  })
+}
+
 export type PollOptions<T> = {
   intervalMs: number
   /** Aborting stops the polling and rejects the promise. */

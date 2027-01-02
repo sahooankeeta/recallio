@@ -10,7 +10,7 @@ vi.mock('./supabase', () => ({
 
 const { API_URL, ApiError } = await import('./api')
 const {
-  canRetryProcessing, deleteDocument, ensureProcessing, generateQuizBatch, getDocument, getFileUrl, listDocuments,
+  askDocument, canRetryProcessing, deleteDocument, ensureProcessing, generateQuizBatch, getDocument, getFileUrl, listDocuments,
   pollUntil, requestUploadTarget, retryEmbedding, startProcessing,
 } = await import('./documents')
 
@@ -103,6 +103,28 @@ describe('document list, file and quiz calls', () => {
     const init = fetchMock.mock.calls[0]![1]
     expect(new Headers(init?.headers).get('Content-Type')).toBe('application/json')
     expect(JSON.parse(init?.body as string)).toEqual(soFar)
+  })
+})
+
+describe('askDocument', () => {
+  it('posts the question as JSON and returns the answer', async () => {
+    const answer = { answer: 'Because [p. 3].', sources: [{ page_start: 3, page_end: 3, text: 'why' }] }
+    reply(200, answer)
+
+    expect(await askDocument('d1', 'Why?')).toEqual(answer)
+
+    const [url, init] = fetchMock.mock.calls[0]!
+    expect(url).toBe(`${API_URL}/documents/d1/ask`)
+    expect(init?.method).toBe('POST')
+    expect(new Headers(init?.headers).get('Content-Type')).toBe('application/json')
+    expect(JSON.parse(init?.body as string)).toEqual({ question: 'Why?' })
+  })
+
+  it('passes on the backend’s message when the AI is busy', async () => {
+    reply(503, { detail: 'The AI service is busy. Try again in a minute.' })
+    await expect(askDocument('d1', 'Why?')).rejects.toEqual(
+      new ApiError(503, 'The AI service is busy. Try again in a minute.'),
+    )
   })
 })
 

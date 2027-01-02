@@ -86,6 +86,7 @@ function App() {
         onBack={() => setView({ kind: 'upload' })}
         onStartQuiz={() => openQuiz(activeDoc.id)}
         onRetry={() => retryProcessing(activeDoc.id)}
+        onRetryEmbed={retryEmbed}
       />
     )
   }

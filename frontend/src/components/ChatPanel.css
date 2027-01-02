@@ -1,0 +1,191 @@
+.chat {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  border-radius: var(--radius-lg);
+  background: var(--white);
+  box-shadow: var(--shadow);
+  overflow: hidden;
+}
+
+.chat__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 14px 14px 20px;
+  border-bottom: 1px solid var(--line);
+}
+
+.chat__head h2 {
+  font-size: 18px;
+  font-weight: 900;
+}
+
+.chat__close {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border: none;
+  border-radius: 50%;
+  background: none;
+  color: var(--ink);
+}
+
+.chat__close:hover {
+  background: var(--peach-soft);
+}
+
+/* Only the messages scroll; the header and input stay put. */
+.chat__list {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  padding: 20px;
+  overflow-y: auto;
+}
+
+.chat__empty {
+  margin: auto;
+  max-width: 24ch;
+  text-align: center;
+  color: var(--ink-soft);
+}
+
+.chat__turn {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.chat__question,
+.chat__text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.chat__question {
+  align-self: flex-end;
+  max-width: 88%;
+  padding: 10px 14px;
+  border-radius: var(--radius-md) var(--radius-md) 4px var(--radius-md);
+  background: var(--peach-soft);
+  font-weight: 700;
+}
+
+.chat__answer {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.chat__thinking {
+  color: var(--ink-soft);
+  font-weight: 700;
+}
+
+.chat__source {
+  border-radius: var(--radius-sm);
+  background: var(--teal-soft);
+  font-size: 14px;
+}
+
+.chat__source summary {
+  padding: 6px 12px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.chat__source p {
+  padding: 4px 12px 12px;
+  overflow-wrap: anywhere;
+}
+
+.chat__notice {
+  padding: 10px 20px;
+  border-top: 1px solid var(--line);
+  color: var(--ink-soft);
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.chat__retry {
+  margin-left: 8px;
+  padding: 0;
+  border: none;
+  background: none;
+  color: inherit;
+  font-weight: 900;
+  text-decoration: underline;
+}
+
+.chat__retry:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.chat__form {
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+  padding: 14px;
+  border-top: 1px solid var(--line);
+}
+
+.chat__input {
+  flex: 1;
+  min-width: 0;
+  padding: 10px 14px;
+  border: 2px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--cream);
+  color: var(--ink);
+  font: inherit;
+  resize: none;
+}
+
+.chat__input:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.chat__send {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border: none;
+  border-radius: 50%;
+  background: var(--teal);
+  color: var(--white);
+}
+
+.chat__send:disabled {
+  background: #cfc9dd;
+  cursor: not-allowed;
+}
+
+.chat__close:focus-visible,
+.chat__input:focus-visible,
+.chat__send:focus-visible,
+.chat__retry:focus-visible,
+.chat__source summary:focus-visible {
+  outline: 3px solid var(--sun);
+  outline-offset: 2px;
+}
+
+.quiz-card__ask {
+  justify-content: center;
+  margin-top: 6px;
+}
+
+/* Below the PDF, where the page itself scrolls (same width as .preview in App.css). */
+@media (max-width: 1100px) {
+  .chat {
+    height: 70vh;
+  }
+}
