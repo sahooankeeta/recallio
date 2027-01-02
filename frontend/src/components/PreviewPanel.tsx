@@ -2,7 +2,9 @@ import { useEffect, useState } from 'react'
 import { sizeLabel } from '../data'
 import { canRetryProcessing, getFileUrl, type DocumentOut } from '../documents'
 import { readingLabel } from '../embedProgress'
-import { ArrowIcon, CloseIcon, QuizIcon } from './Icons'
+import { useChat } from '../useChat'
+import ChatPanel from './ChatPanel'
+import { ArrowIcon, ChatIcon, CloseIcon, QuizIcon } from './Icons'
 import { QuizIllustration } from './Illustrations'
 
 type PreviewPanelProps = {
@@ -11,6 +13,8 @@ type PreviewPanelProps = {
   onStartQuiz: () => void
   /** Processes a failed PDF again. Rejects if that can't start. */
   onRetry: () => Promise<void>
+  /** Restarts indexing that stopped; answers need it. */
+  onRetryEmbed: (id: string) => void
 }
 
 export default function PreviewPanel({
@@ -18,11 +22,15 @@ export default function PreviewPanel({
   onBack,
   onStartQuiz,
   onRetry,
+  onRetryEmbed,
 }: PreviewPanelProps) {
   const [url, setUrl] = useState<string | null>(null)
   const [fileError, setFileError] = useState<string | null>(null)
   const [retrying, setRetrying] = useState(false)
   const [retryError, setRetryError] = useState<string | null>(null)
+  const [chatOpen, setChatOpen] = useState(false)
+  // Held here, not in ChatPanel, so closing the chat keeps its messages.
+  const chat = useChat(doc.id)
   const failed = doc.status === 'failed'
   const ready = doc.status === 'ready'
 
@@ -111,25 +119,38 @@ export default function PreviewPanel({
             )}
           </div>
 
-          <aside className="quiz-card">
-            <QuizIllustration />
-            <h2>Ready to test yourself?</h2>
-            <p>
-              Turn this PDF into a quick quiz. Answer from memory — that’s what
-              makes it stick.
-            </p>
+          {chatOpen ? (
+            <ChatPanel
+              doc={doc}
+              chat={chat}
+              onClose={() => setChatOpen(false)}
+              onRetryEmbed={onRetryEmbed}
+            />
+          ) : (
+            <aside className="quiz-card">
+              <QuizIllustration />
+              <h2>Ready to test yourself?</h2>
+              <p>
+                Turn this PDF into a quick quiz. Answer from memory — that’s what
+                makes it stick.
+              </p>
 
-            <button
-              type="button"
-              className="submit"
-              onClick={onStartQuiz}
-              disabled={!ready}
-            >
-              <QuizIcon width={20} height={20} />
-              {!ready ? readingLabel(doc) : 'Start quiz'}
-              {ready && <ArrowIcon width={20} height={20} />}
-            </button>
-          </aside>
+              <button
+                type="button"
+                className="submit"
+                onClick={onStartQuiz}
+                disabled={!ready}
+              >
+                <QuizIcon width={20} height={20} />
+                {!ready ? readingLabel(doc) : 'Start quiz'}
+                {ready && <ArrowIcon width={20} height={20} />}
+              </button>
+              <button type="button" className="ghost-btn quiz-card__ask" onClick={() => setChatOpen(true)}>
+                <ChatIcon width={18} height={18} />
+                Ask this PDF
+              </button>
+            </aside>
+          )}
         </section>
       )}
     </div>
